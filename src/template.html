@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eldoria — Os Selos do Vazio</title>
+<meta name="claude:search" content="Eldoria é um RPG 2D de fantasia medieval em pixel art com visão de cima. O jogador escolhe uma das 12 classes, cria apelido e aparência, evolui árvores de habilidades, recruta 12 companheiros e luta em batalhas por turnos com d20, com regras inspiradas em D&D. A história completa atravessa cinco regiões, com decisões e vários finais. Tem modo online multiplayer: um mundo compartilhado para explorar masmorras, caçar monstros, formar grupo, conversar e enfrentar chefes com outros jogadores.">
+<style>
+html,body{margin:0;height:100%;background:#0f0b14;overflow:hidden;-webkit-user-select:none;user-select:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none;image-rendering:pixelated;image-rendering:crisp-edges}
+body.nocursor #game{cursor:none}
+#boot{position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:10px;background:#0f0b14;color:#feae34;font:700 34px/1 Georgia,'Times New Roman',serif;letter-spacing:.18em;text-align:center}
+#boot small{display:block;font:400 14px/1.4 Georgia,serif;letter-spacing:.08em;color:#c0cbdc}
+#err{position:fixed;left:8px;bottom:8px;max-width:70vw;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 Consolas,monospace;color:#ffd0d0;background:rgba(60,8,16,.92);padding:8px 10px;border:1px solid #e43b44;display:none;z-index:9}
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="Eldoria — tela do jogo"></canvas>
+<div id="boot">ELDORIA<small>Os Selos do Vazio · carregando…</small></div>
+<div id="err"></div>
+<script>
+window.addEventListener('error', function (e) {
+  var b = document.getElementById('err');
+  b.style.display = 'block';
+  b.textContent += (e.message || e) + (e.lineno ? ' (linha ' + e.lineno + ')' : '') + '\n';
+});
+</script>
+<!--SCRIPT-->
+</body>
+</html>
