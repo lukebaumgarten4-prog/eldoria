@@ -168,7 +168,6 @@ const Cel = (() => {
   function quadro(dt) {
     C.dt = dt;
     if (!C.on) return;
-    nq++;
     if (ui && !ui.andou && !ui.longo && ms() - ui.t > 380) ui.longo = true;
     C.segura = !!(ui && ui.longo);
     pBotoes = []; pZona = null; pDiretos = [];
@@ -178,8 +177,8 @@ const Cel = (() => {
   }
   // o que foi desenhado agora vale para os próximos toques
   function fimQuadro() {
+    nq++; if (fila.length) montaTextos();
     if (!C.on) return;
-    if (fila.length) montaTextos();
     C.botoes = pBotoes; C.zona = pZona; C.diretos = pDiretos; pisca = -1;
     if (!ui && !G.Input.mpress) tira();
     if (joy && !pZona) { dedos.set(joy.id, null); joy = null; } // abriu uma conversa, um menu ou uma luta com o dedo no direcional
@@ -230,9 +229,9 @@ const Cel = (() => {
   function semCampo() { if (barra) { barra.style.display = 'none'; tDigitou = ms(); } }
 
   // ------------------------------------------------------------ textos prontos
-  // desenhar letra por letra pesa num celular fraco. O texto que se repete por alguns quadros é montado uma vez só, já com a
+  // desenhar letra por letra pesa: num celular fraco, e na placa de vídeo de qualquer um (o inventário tem 1.500 letras). O texto que se repete por alguns quadros é montado uma vez só, já com a
   // sombra, numa folha à parte, e daí em diante é copiado inteiro. O que muda toda hora continua letra por letra
-  const LF = 512, AF = 13, prontos = new Map(), vistos = new Map(); let folhaT = null, lx = 0, ly = 0, nq = 0, fila = [];
+  const AF = 13, prontos = new Map(), vistos = new Map(); let LF = 512, folhaT = null, lx = 0, ly = 0, nq = 0, fila = [];
   function limpaTextos() { prontos.clear(); vistos.clear(); fila = []; lx = ly = 0; if (folhaT) folhaT.x.clearRect(0, 0, LF, LF); }
   function texto(ctx, s, X, Y, col, sombra, k, align) {
     const F = G.Font, chave = col + sombra + s, p = prontos.get(chave);
@@ -246,7 +245,7 @@ const Cel = (() => {
   }
   // a folha só muda no fim do quadro, de uma vez
   function montaTextos() {
-    const F = G.Font; if (!folhaT) folhaT = G.R.mkCanvas(LF, LF);
+    const F = G.Font; if (!folhaT) { LF = C.on ? 512 : 1024; folhaT = G.R.mkCanvas(LF, LF); } // no computador cabem mais textos na tela
     for (const [chave, s, col, sombra] of fila) {
       const w = F.width(s); if (!w || w + 1 > LF) continue;
       if (lx + w + 1 > LF) { lx = 0; ly += AF; }

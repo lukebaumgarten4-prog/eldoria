@@ -12,7 +12,7 @@ let charView = null;
 let tab = 'char', selId = 'hero', invCat = 'arma', dtab = 'ativas', loreSel = null, partySel = 'hero', confirmQuit = false, sysView = 'main';
 const U = () => G.UI;
 MN.enter = function (arg) { tab = (arg && arg.tab) || tab || 'char'; const de = U().toque && G.SC.explore.menuDe(); if (de) selId = de; if (!G.S.Party.get(selId)) selId = 'hero'; confirmQuit = false; sysView = 'main'; if (online() ? tab === 'party' : tab === 'on') tab = online() ? 'on' : 'char'; falaRol = 0; };
-MN.exit = function () { G.TextField.close(); };
+MN.exit = function () { G.TextField.close(); G.guarda(10); };
 MN.update = function () {
   const I = G.Input;
   if (online()) {
@@ -600,12 +600,13 @@ function drawSys(x, y, w, h) {
   });
 }
 // ------------------------------------------------------------ desenho
-MN.janela = true;
+MN.janela = MN.quieta = true;
+MN.tampa = () => [6, 6, U().W - 12, U().H - 12]; // o que o painel cobre por inteiro no computador
 MN.draw = function () {
   const u = U();
   if (u.toque) { MN.toque(); return; }
-  u.alpha(0.6, () => u.rect(0, 0, u.W, u.H, '#0a0710'));
   const x = 6, y = 6, w = u.W - 12, h = u.H - 12;
+  u.volta(x, y, w, h, 0.6, '#0a0710');
   u.panel(x, y, w, h);
   const TABS = online() ? TABS_O : TABS_H, fw = w < 440 ? 44 : 56, util = w - fw - 14;
   // cada aba ocupa o que o nome dela pede; os ícones só entram se couberem todos

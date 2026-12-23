@@ -15,17 +15,17 @@
     get stack() { return stack; },
     push(sc, arg) {
       const prev = stack[stack.length - 1]; if (prev && prev.pause) prev.pause();
-      stack.push(sc);
+      stack.push(sc); tDesenho = -1e9;
       try { sc.enter && sc.enter(arg); } catch (e) { showErr(e); const i = stack.lastIndexOf(sc); if (i > 0) { fecha(sc); stack.length = i; } } // uma tela que não abre sai da frente
       G.Input.flush(); applyMouse();
     },
     pop(val) {
       if (stack.length < 2) return null; // fechar a última tela deixaria tudo preto e sem resposta
-      const sc = stack.pop(); fecha(sc); const top = stack[stack.length - 1]; if (top.resume) top.resume(val); G.Input.flush(); applyMouse(); return sc;
+      const sc = stack.pop(); tDesenho = -1e9; fecha(sc); const top = stack[stack.length - 1]; if (top.resume) top.resume(val); G.Input.flush(); applyMouse(); return sc;
     },
     replace(sc, arg) {
       while (stack.length) fecha(stack.pop());
-      G.Kit.fecha();
+      G.Kit.fecha(); tDesenho = -1e9;
       stack.push(sc);
       try { sc.enter && sc.enter(arg); } catch (e) {
         showErr(e); stack.length = 0; stack.push(G.SC.title);
@@ -108,10 +108,19 @@
 
   // ---------- laço ----------
   // cada etapa é protegida sozinha: um erro no jogo não impede a tela de ser desenhada, nem um erro no desenho segura a transição
-  let last = performance.now();
+  let last = performance.now(), tDesenho = -1e9, semDesenho = 0; // semDesenho: o tempo de jogo que passou desde o último desenho
   G.time = 0;
+  // computador, num menu, com o mouse e o teclado parados: nada muda na tela. Dez desenhos por segundo bastam, em vez de sessenta, e a placa
+  // de vídeo descansa. No online o mundo atrás do menu continua vivo e pede vinte
+  function sossego(a) {
+    const t = stack[stack.length - 1], I = G.Input;
+    if (G.Cel.on || !t || !t.quieta || a - tDesenho > (G.st && G.st.online ? 45 : 95) || a - tEntrada < 300 || toasts.length || G.Render.trans || G.TextField.id) return false;
+    if (I.mdown || I.mpress || I.rpress || I.wheel || I.pq.length) return false;
+    for (const k in I.down) if (I.down[k]) return false;
+    return true;
+  }
   function frame(now) {
-    requestAnimationFrame(frame);
+    requestAnimationFrame(frame); tQuadro = performance.now(); if (parou) acordou();
     if (now < last) last = now; // o relógio do aparelho pode voltar um pouco ao acordar
     if (G.Cel.on && now - last < (G.settings.eco ? 30 : 10)) return; // celular: telas de 120 Hz desenham 60 quadros por segundo; poupando bateria, 30
     const vao = now - last, dt = Math.min(0.05, vao / 1000);
@@ -122,9 +131,10 @@
     etapa(() => confereDesenhos(vao));
     etapa(() => joga(dt));
     etapa(() => G.Render.updTrans(dt));
-    etapa(() => desenha(dt));
+    const calmo = sossego(G.quadro), d = (semDesenho += dt);
+    if (!calmo) { semDesenho = 0; tDesenho = G.quadro; etapa(() => desenha(d)); }
     noQuadro = false;
-    G.Input.flush(); G.Cel.fimQuadro();
+    G.Input.flush(); if (!calmo) etapa(G.Cel.fimQuadro);
     vigia(vao);
   }
   function joga(dt) {
@@ -134,13 +144,14 @@
     G.UI.begin();
     if (top && top.update) top.update(dt);
     if (G.st && G.scene.top !== G.SC.title) G.st.time += dt;
-    if (G.time - tGuarda > 60 || G.time < tGuarda) { if (top === G.SC.explore) guarda(); else if (G.time < tGuarda) tGuarda = G.time; }
+    if (G.time - tGuarda > 60 || G.time < tGuarda) { if (top === G.SC.explore || top === G.SC.menu) guarda(); else if (G.time < tGuarda) tGuarda = G.time; }
   }
   function desenha(dt) {
     // da última cena opaca até o topo
     let i = stack.length - 1;
     while (i > 0 && stack[i].overlay && !(G.Cel.on && stack[i].cobre)) i--; // no celular os menus tomam a tela toda: não precisa desenhar o que está atrás
     G.Render.ctx.fillStyle = '#0f0b14'; G.Render.ctx.fillRect(0, 0, G.Render.W, G.Render.H);
+    const topo = stack[stack.length - 1], T = !G.Cel.on && topo && topo.tampa ? topo.tampa().map((v) => v * G.UI.k) : null; G.Render.tampa = T;
     const folha = G.Kit.aberta();
     for (let j = Math.max(0, i); j < stack.length; j++) { const c = stack[j]; G.UI.fundo(j < stack.length - 1 || !!folha); G.cena = c; if (c.draw) etapa(() => c.draw(dt, j === stack.length - 1)); }
     G.UI.fundo(false);
@@ -154,7 +165,7 @@
   // Ler um desenho de volta faz a placa de vídeo parar tudo por um instante. Por isso as conferências esperam uma hora em que ninguém
   // repara: a pessoa parada há um tempo, ou a página que acabou de voltar a aparecer
   let tEntrada = 0;
-  for (const ev of ['keydown', 'keyup', 'mousemove', 'mousedown', 'wheel', 'touchstart', 'touchmove', 'touchend']) addEventListener(ev, () => { tEntrada = performance.now(); }, { capture: true, passive: true });
+  for (const ev of ['keydown', 'keyup', 'mousemove', 'mousedown', 'wheel', 'touchstart', 'touchmove', 'touchend', 'resize']) addEventListener(ev, () => { tEntrada = performance.now(); }, { capture: true, passive: true });
   const calma = (ms) => { const t = stack[stack.length - 1], S = G.SC; return performance.now() - tEntrada > ms && !(t === S.explore && t.andando()) && !(t === S.battle && !t.parada()); };
   // os navegadores que avisam já marcaram a perda (01-gfx), e ler um desenho enquanto a placa reinicia deixaria a página parada.
   // Nos outros as provas são conferidas de tempos em tempos, quando a página volta a aparecer e depois de um tempo parada
@@ -165,7 +176,7 @@
     if (!avisa && !P.houve && (voltou || vao > 1500 || passou > 7000 || (passou > 2500 && calma(700)))) { tProva = a; if (G.R.sumiu()) P.avisa(); }
     if (voltou) tBrilho = -1e9;
     voltou = false;
-    if (G.R.refazDesenhos()) { tRefeito = a; G.Render.resize(true); semSorte = !avisa && G.R.sumiu() ? semSorte + 1 : 0; }
+    if (G.R.refazDesenhos()) { tRefeito = a; tDesenho = -1e9; G.Render.resize(true); semSorte = !avisa && G.R.sumiu() ? semSorte + 1 : 0; }
   }
   // Depois de uma queda, o navegador tenta devolver as telas por uns segundos e desiste. Só então o jogo as refaz, até dar certo
   const semImagem = () => semSorte > 1 || [G.Render.ctx, G.Render.wx, G.Render.lx, G.Font.atlas.getContext('2d')].some(G.R.perdeu);
@@ -176,7 +187,7 @@
   // sumiu (os bonecos podem continuar visíveis sobre um chão apagado). Quem olha é uma cópia minúscula, nova a cada vez: ler sempre a
   // mesma faria o navegador deixar de usar a placa de vídeo
   function brilho() {
-    const R = G.Render, c = document.createElement('canvas'), x = c.getContext('2d'), h = R.mostrou === G.time && G.SC.explore.centro(), mundo = h && h[0] > 8 && h[1] > 8 && h[0] < R.vw - 8 && h[1] < R.vh - 8;
+    const R = G.Render, c = document.createElement('canvas'), x = c.getContext('2d', G.R.MODO), h = R.mostrou === G.time && G.SC.explore.centro(), mundo = h && h[0] > 8 && h[1] > 8 && h[0] < R.vw - 8 && h[1] < R.vh - 8;
     if (!x) return null;
     const provas = G.R.perda.provas.map((f) => f()).filter(Boolean), L = 32 + 8 * Math.max(2, provas.length);
     c.width = L; c.height = 24; x.drawImage(R.cv, 0, 0, 32, 24); if (mundo) x.drawImage(R.wc, h[0] - 24, h[1] - 24, 48, 48, 32, 0, 16, 16);
@@ -249,8 +260,34 @@
   let tGuarda = 0;
   const daHistoria = () => G.st && !G.st.online && !G.inBattle && G.scene.has(G.SC.explore) && (G.SC.explore.livre() || G.scene.has(G.SC.menu));
   function guarda() { try { if (!Soc.aberto && ruim < 0.2 && daHistoria() && !G.D.MAPS[G.st.world.map].noSave) { G.S.Save.quieto(); tGuarda = G.time; } } catch (e) { console.warn('salvar', e); } }
+  G.guarda = (s) => { if (G.time - tGuarda > s) guarda(); }; // ao fechar o menu: itens trocados e pontos gastos não esperam o próximo minuto
   document.addEventListener('visibilitychange', () => { if (document.hidden) guarda(); else voltou = true; if (G.Cel.on) G.A.pausa(document.hidden); });
   addEventListener('pagehide', guarda);
+
+  // ---------- o navegador parou de pedir quadros ----------
+  // Quando a placa de vídeo reinicia, o Firefox apaga a janela inteira e pode não pedir mais nenhum quadro: tudo fica escuro e parado até
+  // alguma coisa mudar na moldura dele. Um relógio comum, que continua andando, percebe, grava o progresso e provoca essa mudança: troca o
+  // título da aba e, para quando o jogo está dentro de outra página, faz um endereço aparecer por um instante no rodapé da janela
+  const titulo = document.title;
+  let tQuadro = 0, parou = 0, nElo = 0, jogando = false; // jogando: havia alguém com o jogo em uso quando tudo parou
+  function acorda() {
+    if (parou === 2) { if (document.hasFocus()) showErr(new Error('o navegador parou de pedir quadros')); guarda(); } // janela ao fundo: é só o navegador poupando energia
+    document.title = document.title === titulo ? titulo + ' · voltando' : titulo;
+    const antes = document.activeElement, preso = !!document.pointerLockElement; if (!document.hasFocus() || (G.TextField.id && parou < 8)) return; // quem está digitando só perde o campo se o título não bastar
+    jogando = true;
+    if (preso) { G.Input.setMode('free'); setTimeout(() => endereco(antes), 60); } else endereco(antes); // com o mouse preso, o Firefox não mostra o endereço (o laço prende de novo ao voltar)
+  }
+  function endereco(antes) {
+    const a = document.createElement('a'); a.href = '#' + ++nElo; a.tabIndex = -1; a.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(a); a.focus({ preventScroll: true });
+    setTimeout(() => { if (document.activeElement === a && antes && antes.focus) antes.focus({ preventScroll: true }); a.remove(); }, 300);
+  }
+  // o que foi apertado às cegas não vale: ninguém quer beber uma poção sem ver
+  function acordou() { if (parou > 1) { document.title = titulo; G.Input.larga(); G.Input.flush(); if (jogando && !Soc.aberto) G.notify('A imagem tinha parado, mas o jogo já voltou.', '#fee761'); jogando = false; } parou = 0; }
+  setInterval(() => {
+    if (!G.pronto || G.Cel.on || document.hidden || performance.now() - tQuadro < 900) return;
+    if (++parou % 4 === 2 && (parou < 40 || document.hasFocus())) acorda();
+  }, 350);
 
   // ---------- celular: botão Voltar do aparelho ----------
   // depois de cada toque há uma entrada a mais no histórico: Voltar fecha o que está aberto, e só duas vezes seguidas sai do jogo

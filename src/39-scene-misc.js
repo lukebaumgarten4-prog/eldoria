@@ -96,7 +96,7 @@ function produto(o) {
   } else f.acoes = [{ n: 'Aprimorar', forte: !o.dis, dis: o.dis, fn: o.go }];
   G.folha(f);
 }
-SH.janela = true;
+SH.janela = SH.quieta = true;
 SH.draw = function () {
   if (U().toque) { lojaCel(); return; }
   const u = U(), S = G.D.SHOPS[shopId];
@@ -121,7 +121,7 @@ let innCost = 10, innMsg = '';
 IN.enter = function (arg) { innCost = typeof arg === 'number' ? arg : 10 + G.st.hero.lvl * 2; innMsg = ''; };
 IN.update = function () {};
 function descansa() { G.S.Inv.gold(-innCost); G.Render.startTrans('fade', 1.2, () => { G.S.Party.restAll(); G.S.Save.auto(true); }); G.A.sfx('heal'); innMsg = 'Vocês descansaram. Tudo recuperado!'; }
-IN.janela = true;
+IN.janela = IN.quieta = true;
 IN.draw = function () {
   if (U().toque) {
     const u = U(), q = janelaOuro('Estalagem', { w: 300, h: U().H > U().W ? 178 : 156 }); if (q.fecha) { sai(); return; }
@@ -166,7 +166,7 @@ function guildaCel() {
     return Math.max(...cs) + 2;
   });
 }
-GU.janela = true;
+GU.janela = GU.quieta = true;
 GU.draw = function () {
   if (U().toque) { guildaCel(); return; }
   const u = U(), f = frame('Quadro da Guilda dos Aventureiros', 470, 300);
@@ -219,7 +219,7 @@ function mestreCel() {
     return y + 2;
   });
 }
-TR.janela = true;
+TR.janela = TR.quieta = true;
 TR.draw = function () {
   if (U().toque) { mestreCel(); return; }
   const u = U(), f = frame('Mestre de Habilidades', 470, 280);
@@ -271,7 +271,7 @@ function salvosCel() { // o cartão inteiro é o botão
     return y0 + Math.ceil(l.length / cols) * 56;
   });
 }
-SV.janela = true;
+SV.janela = SV.quieta = true;
 SV.draw = function () {
   if (U().toque) { salvosCel(); return; }
   const u = U(), f = frame(svTitle, 420, 250);

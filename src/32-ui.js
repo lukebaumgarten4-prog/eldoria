@@ -35,7 +35,7 @@ const UI = (() => {
   U.text = function (s, x, y, col, o) {
     o = o || {};
     const k = U.k * (o.s || 1);
-    if (U.toque && o.sh !== false) return G.Cel.texto(U.ctx, String(s), Math.round(x * U.k), Math.round(y * U.k), col || C.ink, o.shc || 'rgba(10,7,16,0.9)', k, o.align) / U.k;
+    if (o.sh !== false && (U.toque || (U.ctx.globalAlpha === 1 && k % 1 === 0))) return G.Cel.texto(U.ctx, String(s), Math.round(x * U.k), Math.round(y * U.k), col || C.ink, o.shc || 'rgba(10,7,16,0.9)', k, o.align) / U.k;
     if (o.sh !== false) F.draw(U.ctx, s, Math.round(x * U.k) + k, Math.round(y * U.k) + k, o.shc || 'rgba(10,7,16,0.9)', k, o.align);
     return F.draw(U.ctx, s, Math.round(x * U.k), Math.round(y * U.k), col || C.ink, k, o.align) / U.k;
   };
@@ -70,18 +70,26 @@ const UI = (() => {
     U.ctx.drawImage(cv, sx, sy, sw, sh, Math.round(x * U.k), Math.round(y * U.k), sw * k, sh * k);
   };
   // ---------- painéis ----------
+  // só a beirada de um retângulo, até onde começa o de dentro: pintar um por cima do outro cobria a tela inteira quatro vezes por quadro
+  const beira = (x, y, w, h, col, e) => {
+    if (U.ctx.globalAlpha !== 1) { U.rect(x, y, w, h, col); return; }
+    const k = U.k, R = Math.round, a = R(x * k), b = R(y * k), c = a + R(w * k), d = b + R(h * k), A = R((x + e) * k), B = R((y + e) * k), C2 = A + R((w - 2 * e) * k), D = B + R((h - 2 * e) * k), q = U.ctx;
+    q.fillStyle = col; q.fillRect(a, b, c - a, B - b); q.fillRect(a, D, c - a, d - D); q.fillRect(a, B, A - a, D - B); q.fillRect(C2, B, c - C2, D - B);
+  };
+  // escurece só em volta de um painel que cobre todo o resto
+  U.volta = (x, y, w, h, a, col) => U.alpha(a, () => { U.rect(0, 0, U.W, y, col); U.rect(0, y + h, U.W, U.H - y - h, col); U.rect(0, y, x, h, col); U.rect(x + w, y, U.W - x - w, h, col); });
   U.panel = function (x, y, w, h, style) {
     style = style || 'dark';
     if (style === 'parch') {
-      U.rect(x, y, w, h, '#2a1a10'); U.rect(x + 1, y + 1, w - 2, h - 2, '#8f6c3a'); U.rect(x + 2, y + 2, w - 4, h - 4, C.parch);
+      beira(x, y, w, h, '#2a1a10', 1); beira(x + 1, y + 1, w - 2, h - 2, '#8f6c3a', 1); U.rect(x + 2, y + 2, w - 4, h - 4, C.parch);
       U.rect(x + 2, y + 2, w - 4, 1, '#f4ecd8'); U.rect(x + 2, y + h - 3, w - 4, 1, '#c9a86a');
       return;
     }
-    if (style === 'inset') { U.rect(x, y, w, h, C.insetEdge); U.rect(x + 1, y + 1, w - 2, h - 2, C.inset); return; }
+    if (style === 'inset') { beira(x, y, w, h, C.insetEdge, 1); U.rect(x + 1, y + 1, w - 2, h - 2, C.inset); return; }
     if (style === 'glass') { U.alpha(0.82, () => U.rect(x, y, w, h, '#120d1a')); U.rect(x, y, w, 1, '#3a2f48'); U.rect(x, y + h - 1, w, 1, '#3a2f48'); U.rect(x, y, 1, h, '#3a2f48'); U.rect(x + w - 1, y, 1, h, '#3a2f48'); return; }
-    U.rect(x, y, w, h, C.dark);
-    U.rect(x + 1, y + 1, w - 2, h - 2, C.edge);
-    U.rect(x + 2, y + 2, w - 4, h - 4, C.edge2);
+    beira(x, y, w, h, C.dark, 1);
+    beira(x + 1, y + 1, w - 2, h - 2, C.edge, 1);
+    beira(x + 2, y + 2, w - 4, h - 4, C.edge2, 1);
     U.rect(x + 3, y + 3, w - 6, h - 6, C.panel);
     U.rect(x + 3, y + 3, w - 6, 1, '#352a45');
     for (const [a, b] of [[x + 1, y + 1], [x + w - 3, y + 1], [x + 1, y + h - 3], [x + w - 3, y + h - 3]]) { U.rect(a, b, 2, 2, C.gold); U.rect(a, b, 1, 1, C.gold2); }

@@ -10,7 +10,7 @@ const Render = (() => {
   };
   R.init = function () {
     R.cv = document.getElementById('game');
-    R.ctx = R.cv.getContext('2d'); R.cv.addEventListener('contextrestored', G.R.perda.avisa);
+    R.ctx = R.cv.getContext('2d', G.R.MODO); R.cv.addEventListener('contextrestored', G.R.perda.avisa);
     R.resize();
     addEventListener('resize', () => R.resize());
   };
@@ -210,7 +210,11 @@ const Render = (() => {
   R.present = function () {
     const c = R.ctx; R.mostrou = G.time; // o quadro em que o mundo apareceu na tela
     c.imageSmoothingEnabled = false;
-    c.drawImage(R.wc, 0, 0, R.vw, R.vh, 0, 0, R.vw * R.S, R.vh * R.S);
+    const T = R.tampa, S = R.S, parte = (x, y, w, h) => { if (w > 0 && h > 0) c.drawImage(R.wc, x, y, w, h, x * S, y * S, w * S, h * S); };
+    if (!T) { parte(0, 0, R.vw, R.vh); return; }
+    // um menu cobre quase tudo: do mundo só aparecem as beiradas
+    const a = Math.ceil(T[0] / S), b = Math.ceil(T[1] / S), p = Math.floor((T[0] + T[2]) / S), q = Math.floor((T[1] + T[3]) / S);
+    parte(0, 0, R.vw, b); parte(0, q, R.vw, R.vh - q); parte(0, b, a, q - b); parte(p, b, R.vw - p, q - b);
   };
   // ---------- transições ----------
   R.startTrans = function (kind, dur, mid, end) { R.trans = { kind, t: 0, dur, mid, end, midDone: false }; };

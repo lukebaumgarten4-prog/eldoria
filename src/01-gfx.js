@@ -21,12 +21,16 @@ G.PAL = PAL;
 // O Safari apaga sem avisar: as provas são desenhos que nunca mudam (as letras, o chão do mapa). Se um deles sumiu, refaz tudo.
 const perda = { houve: false, vez: 0, limpa: [], provas: [], cega: false, avisa: () => { perda.houve = true; } };
 const perdeu = (x) => !!(x && x.isContextLost && x.isContextLost());
+// No computador, o Firefox desenha um canvas pela placa de vídeo de um jeito tão pesado que só o inventário aberto ocupava 60% de uma placa
+// comum; depois de um tempo a placa travava e a janela inteira apagava. Na memória comum o jogo fica idêntico, roda na mesma velocidade e a
+// placa quase descansa. Só em telas gigantes (mais que 2560 × 1600) a placa ainda compensa
+const MODO = (() => { const ua = navigator.userAgent, d = window.devicePixelRatio || 1; return /Firefox\/\d/.test(ua) && !/Android|Mobile|Tablet/.test(ua) && screen.width * screen.height * d * d < 4.2e6 ? { willReadFrequently: true } : undefined; })();
 // lido: o rascunho que vai ganhar contorno. Ler de volta um desenho feito na placa de vídeo para tudo por dezenas de milésimos, e
 // entrar num mapa novo pede dezenas de leituras; na memória comum a leitura é instantânea
 function mkCanvas(w, h, lido) {
   const c = document.createElement('canvas'), vez = perda.vez;
   c.width = w; c.height = h; c.addEventListener('contextrestored', () => { if (vez === perda.vez) perda.avisa(); }); // os que já foram trocados não contam
-  const x = c.getContext('2d', lido ? { willReadFrequently: true } : undefined);
+  const x = c.getContext('2d', lido ? { willReadFrequently: true } : MODO);
   if (!x) { perda.avisa(); throw new Error('o navegador ficou sem memória para os desenhos'); } // o quadro seguinte solta os antigos e refaz só o que está na tela
   x.imageSmoothingEnabled = false;
   return { c, x };
@@ -146,4 +150,4 @@ function sumiu() {
   }
   return false;
 }
-Object.assign(G.R, { perda, perdeu, aoPerder, refazDesenhos, sumiu, mkCanvas, hexRgb, rgbHex, shade, mix, rgba, px, rect, hline, vline, disc, ellipse, line, pmap, outlineCanvas, flipH, silhouette, scaleCanvas });
+Object.assign(G.R, { MODO, perda, perdeu, aoPerder, refazDesenhos, sumiu, mkCanvas, hexRgb, rgbHex, shade, mix, rgba, px, rect, hline, vline, disc, ellipse, line, pmap, outlineCanvas, flipH, silhouette, scaleCanvas });

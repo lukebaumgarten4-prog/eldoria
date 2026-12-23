@@ -231,11 +231,14 @@ No navegador em que você joga. Em outro navegador ou aparelho, o jogo começa d
 **A tela ficou preta ou o jogo travou. Perdi tudo?**<br>
 Não. O jogo salva sozinho a cada minuto de exploração e guarda uma cópia de reserva. Quando algo dá errado, ele tenta se consertar. Se não conseguir, abre um painel para você continuar, voltar ao último salvamento ou acordar na última cidade. Se nem o painel aparecer, feche a página, abra de novo e escolha **Continuar**.
 
+**A janela inteira do navegador apagou por um instante. O que foi isso?**<br>
+A placa de vídeo do computador reiniciou. O jogo grava o progresso, espera a imagem voltar e continua de onde estava, em poucos segundos. Se isso acontecer com frequência, também em outros jogos, vale atualizar o programa (driver) da placa de vídeo.
+
 **Dá para jogar no celular?**<br>
 Sim, e no tablet também. Veja [No celular](#celular).
 
 **Qual navegador usar?**<br>
-Os testes foram feitos no Google Chrome. Para o celular, foram simulados vários tamanhos de tela; o Safari do iPhone ainda não foi testado.
+Os testes foram feitos no Google Chrome e, no computador, também no Firefox. Para o celular, foram simulados vários tamanhos de tela; o Safari do iPhone ainda não foi testado.
 
 **O cursor sumiu. E agora?**<br>
 Durante a exploração, o jogo esconde o mouse, e ele volta nas batalhas e nos menus. Para mudar isso, aperte `Esc`, abra **Sistema** e depois **Configurações**.
