@@ -67,10 +67,10 @@ const On = (() => {
     return { ok: true };
   }
   // volta ao saguão
-  function sai() {
+  function sai(semGravar) {
     G.TextField.close(); G.inBattle = false;
     Mu().sairDoGrupo(); Mu().parar();
-    solta(); Ol().leave();
+    solta(); Ol().leave(semGravar);
   }
   function fechaPagina() { if (!jogando()) { if (relogio) Mu().sair(); return; } Ol().write(); solta(); Mu().sair(); }
 

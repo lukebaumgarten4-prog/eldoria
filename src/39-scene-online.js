@@ -16,7 +16,7 @@ LO.enter = function (arg) {
   G.On.abreSaguao();
   le();
   G.A.music('title');
-  if (arg && arg.play) entra(arg.play);
+  if (arg && arg.play) entra(arg.play, arg.bastiao);
 };
 LO.update = function (dt) { t += dt; if (G.Input.p('Escape')) volta(); };
 function volta() {
@@ -26,9 +26,10 @@ function volta() {
   if (apaga) { apaga = null; return; }
   G.On.fechaSaguao(); G.scene.replace(G.SC.title);
 }
-function entra(slot) {
+function entra(slot, bastiao) {
   const r = G.On.entra(slot);
   if (!r.ok) { aviso = r.why; G.A.sfx('error'); return; }
+  if (bastiao) Ol().aoBastiao();
   G.scene.replace(G.SC.explore, { online: 1 });
 }
 const some = (fn) => { G.A.sfx('confirm'); G.Render.startTrans('fade', 0.6, fn); };

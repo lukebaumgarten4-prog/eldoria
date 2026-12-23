@@ -272,7 +272,7 @@ const Chars = (() => {
   function one(Lraw) {
     const key = JSON.stringify(Lraw);
     if (ocache[key]) return ocache[key];
-    const a = mkCanvas(16, 24); front(a.x, defaults(Lraw), 0);
+    const a = mkCanvas(16, 24, 1); front(a.x, defaults(Lraw), 0);
     if (++nOne > 900) { ocache = {}; nOne = 1; }
     return (ocache[key] = outlineCanvas(a.c, OUT));
   }
@@ -284,9 +284,9 @@ const Chars = (() => {
     const L = defaults(Lraw);
     const { c, x } = mkCanvas(48, 96);
     for (let f = 0; f < 3; f++) {
-      const a = mkCanvas(16, 24); front(a.x, L, f); x.drawImage(outlineCanvas(a.c, OUT), f * 16, 0);
-      const b = mkCanvas(16, 24); side(b.x, L, f); const sb = outlineCanvas(b.c, OUT); x.drawImage(sb, f * 16, 24); x.drawImage(flipH(sb), f * 16, 48);
-      const d = mkCanvas(16, 24); back(d.x, L, f); x.drawImage(outlineCanvas(d.c, OUT), f * 16, 72);
+      const a = mkCanvas(16, 24, 1); front(a.x, L, f); x.drawImage(outlineCanvas(a.c, OUT), f * 16, 0);
+      const b = mkCanvas(16, 24, 1); side(b.x, L, f); const sb = outlineCanvas(b.c, OUT); x.drawImage(sb, f * 16, 24); x.drawImage(flipH(sb), f * 16, 48);
+      const d = mkCanvas(16, 24, 1); back(d.x, L, f); x.drawImage(outlineCanvas(d.c, OUT), f * 16, 72);
     }
     if (++nCache > 500) { cache = {}; nCache = 1; }
     cache[key] = c;
@@ -297,7 +297,7 @@ const Chars = (() => {
     const key = JSON.stringify(Lraw);
     if (pcache[key]) return pcache[key];
     const L = defaults(Lraw);
-    const { c, x } = mkCanvas(32, 32);
+    const { c, x } = mkCanvas(32, 32, 1);
     const sk = L.skin, sk2 = shade(sk, -0.18), sk3 = shade(sk, -0.32), hc = L.hair, hh = shade(hc, 0.25), hd = shade(hc, -0.25);
     const hs = L.hat ? L.hat.t : null, hood = hs === 'hood' || hs === 'hoodmask' || hs === 'cowl';
     // ombros / roupa

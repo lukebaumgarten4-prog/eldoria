@@ -168,3 +168,4 @@ const Font = {
 };
 G.FONT = FONT;
 G.Font = Font;
+if (G.R && G.R.perda) G.R.perda.provas.push(() => [Font.atlas, Font.pos.M, 0, FONT.glyphs.M.w, FONT.H]);

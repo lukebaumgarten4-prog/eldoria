@@ -129,7 +129,7 @@ const Icons = (() => {
   function get(name) {
     if (cache[name]) return cache[name];
     const f = D[name] || D.quest;
-    const { c, x } = mkCanvas(12, 12);
+    const { c, x } = mkCanvas(12, 12, 1);
     f.call(D, x);
     cache[name] = outlineCanvas(c, '#0f0b14');
     return cache[name];

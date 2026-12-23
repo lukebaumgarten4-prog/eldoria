@@ -26,6 +26,7 @@ const Game = (() => {
     G.S.Inv.add('racao', 2);
     const sp = G.D.MAPS.pedra_clara.start;
     G.st.world.x = sp[0]; G.st.world.y = sp[1]; G.st.world.dir = sp[2] || 0;
+    G.S.Save.visto();
     return G.st;
   }
   return { newGame, newHero, blank };
@@ -39,9 +40,20 @@ const Save = (() => {
   function lsGet(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch (e) {} return mem[k] || null; }
   function lsDel(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} }
   function lsSet(k, v) { mem[k] = v; try { localStorage.setItem(k, v); return true; } catch (e) { if (!warned) { warned = true; G.notify && G.notify('Este navegador bloqueou o salvamento permanente; o progresso fica só nesta sessão.', '#e43b44'); } return false; } }
-  function meta() {
-    const s = G.st, m = G.D.MAPS[s.world.map];
-    return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : '?', time: Math.floor(s.time), party: s.party.map((id) => (id === 'hero' ? s.hero.cls : s.comps[id] ? s.comps[id].name : id)), gold: s.gold, quest: mainQuestText() };
+  // Além do salvamento automático fica guardado o de uns minutos antes, ou do mapa anterior. Se um se estragar, vale o outro:
+  // um arquivo ruim nunca deixa a pessoa sem a aventura.
+  const ANTES = '.antes', IDADE = 8 * 60e3;
+  const serve = (d) => { const s = d && d.st, h = s && s.hero; return !!(h && G.D.CLASSES[h.cls] && s.world && Array.isArray(s.party) && Array.isArray(s.inv)); };
+  function abre(k) { const s = lsGet(k); if (!s) return null; try { const d = JSON.parse(s); return serve(d) ? d : null; } catch (e) { return null; } }
+  function grava(k, d) {
+    const a = abre(k), b = a && abre(k + ANTES);
+    if (a && (!b || !(a.at - b.at < IDADE) || a.st.world.map !== d.st.world.map || a.st.hero.cls !== b.st.hero.cls)) lsSet(k + ANTES, lsGet(k));
+    return lsSet(k, JSON.stringify(d));
+  }
+  const abreOuAntes = (k) => abre(k) || abre(k + ANTES);
+  function meta(outro) {
+    const s = outro || G.st, m = G.D.MAPS[s.world.map];
+    return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : '?', time: Math.floor(s.time), party: s.party.map((id) => (id === 'hero' ? s.hero.cls : s.comps[id] ? s.comps[id].name : id)), gold: s.gold, quest: outro ? '' : mainQuestText() };
   }
   function mainQuestText() { const a = G.S.Quest.active('main'); return a.length ? G.D.QUESTS[a[0]].n : ''; }
   function write(slot) {
@@ -49,22 +61,39 @@ const Save = (() => {
     if (G.st.online) return G.S.Online.write(); // o personagem online tem o espaço dele; os da história ficam intocados
     if (G.SC.explore && G.SC.explore.syncWorld) G.SC.explore.syncWorld();
     const data = { v: 1, at: Date.now(), meta: meta(), st: G.st };
-    const ok = lsSet(KEY + slot, JSON.stringify(data));
-    return ok || true;
-  }
-  function read(slot) { const s = lsGet(KEY + slot); if (!s) return null; try { return JSON.parse(s); } catch (e) { return null; } }
-  function list() { return ['auto', '1', '2', '3'].map((k) => ({ slot: k, data: read(k) })); }
-  function load(slot) {
-    const d = read(slot); if (!d || !d.st) return false;
-    G.st = d.st;
-    migrate(G.st);
+    if (slot === 'auto') { grava(KEY + slot, data); meu = data.at; } else lsSet(KEY + slot, JSON.stringify(data));
     return true;
   }
+  // gravação silenciosa, de minuto em minuto: não passa por cima de um salvamento mais novo feito em outra aba
+  let meu = 0; // quando esta página leu ou gravou pela última vez
+  const visto = () => { meu = Date.now(); };
+  function quieto() { const d = abre(KEY + 'auto'); return d && d.at > meu ? false : write('auto'); }
+  function read(slot) { const d = slot === 'auto' ? abreOuAntes(KEY + slot) : abre(KEY + slot); if (d && !(d.meta && d.meta.cls)) d.meta = meta(d.st); return d; }
+  function list() { return ['auto', '1', '2', '3'].map((k) => ({ slot: k, data: read(k) })); }
+  const antes = () => abre(KEY + 'auto' + ANTES);
+  function load(slot, reserva) {
+    const d = reserva ? antes() : read(slot); if (!d) return false;
+    G.st = d.st;
+    migrate(G.st);
+    visto();
+    return true;
+  }
+  // salvamentos antigos ou com pedaços estragados: o que falta é refeito e o que o jogo não conhece sai
   function migrate(s) {
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}), num = (v) => (Number.isFinite(v) ? v : 0), w = s.world, tem = (e) => !!(e && G.D.ITEMS[e.id]);
+    for (const k of ['flags', 'quests', 'rep', 'comps']) s[k] = obj(s[k]);
+    for (const k of ['visited', 'chests', 'killed', 'ents', 'towns']) w[k] = obj(w[k]);
+    s.lore = Array.isArray(s.lore) ? s.lore : []; s.gold = num(s.gold); s.time = num(s.time);
+    s.party = ['hero'].concat(s.party.filter((id) => id !== 'hero' && s.comps[id])); s.inv = s.inv.filter(tem);
     s.hero.g = s.hero.g === 'f' ? 'f' : 'm'; s.hero.look = G.S.Look.clean(s.hero.look, s.hero.cls);
     s.world.towns = s.world.towns || {}; s.guild = s.guild || { rank: 0, pts: 0, done: 0, board: {}, defs: {} };
     s.stats = s.stats || { kills: 0, battles: 0, steps: 0, deaths: 0, wins: 0 };
     for (const id in s.guild.defs) G.D.QUESTS[id] = Object.assign({}, s.guild.defs[id]);
+    for (const id in s.quests) if (!G.D.QUESTS[id]) delete s.quests[id];
+    for (const c of [s.hero].concat(Object.values(s.comps))) {
+      for (const k in c.eq) if (c.eq[k] && !tem(c.eq[k])) c.eq[k] = null;
+      if (!Number.isFinite(c.hp)) G.S.Char.full(c); else if (!Number.isFinite(c.mp)) c.mp = G.S.Char.stats(c).maxRes;
+    }
   }
   let lastAuto = 0;
   function auto(force) {
@@ -78,7 +107,7 @@ const Save = (() => {
   }
   function any() { return list().some((s) => s.data); }
   function latest() { let best = null; for (const s of list()) if (s.data && (!best || s.data.at > best.data.at)) best = s; return best; }
-  return { write, read, list, load, auto, any, latest, migrate, lsGet, lsSet, lsDel };
+  return { write, read, list, load, auto, any, latest, migrate, lsGet, lsSet, lsDel, grava, abreOuAntes, quieto, visto, antes, ANTES };
 })();
 G.S.Save = Save;
 

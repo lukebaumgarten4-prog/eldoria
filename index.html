@@ -21,14 +21,27 @@ body.nocursor #game{cursor:none}
 #boot{position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:10px;background:#0f0b14;color:#feae34;font:700 34px/1 Georgia,'Times New Roman',serif;letter-spacing:.18em;text-align:center}
 #boot small{display:block;font:400 14px/1.4 Georgia,serif;letter-spacing:.08em;color:#c0cbdc}
 #err{position:fixed;left:8px;bottom:8px;max-width:70vw;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 Consolas,monospace;color:#ffd0d0;background:rgba(60,8,16,.92);padding:8px 10px;border:1px solid #e43b44;display:none;z-index:9}
+#socorro{position:fixed;inset:0;display:none;box-sizing:border-box;padding:14px;overflow:auto;background:rgba(15,11,20,.96);color:#f4ecd8;font:17px/1.45 system-ui,sans-serif;z-index:8}
+#socorro>div{margin:auto;width:100%;max-width:430px;box-sizing:border-box;padding:20px 20px 12px;background:#211a2c;border:3px solid #8f6c3a}
+#socorro h1{margin:0 0 8px;font:700 25px/1.15 Georgia,'Times New Roman',serif;color:#feae34}
+#socorro p{margin:0 0 14px;overflow-wrap:anywhere}
+#socorro button{display:block;width:100%;min-height:48px;margin:0 0 8px;padding:8px 14px;font:600 17px/1.25 system-ui,sans-serif;color:#f4ecd8;background:#3a2f48;border:2px solid #5d4d72;border-radius:0;cursor:pointer;touch-action:manipulation}
+#socorro button.forte{color:#211a2c;background:#feae34;border-color:#fee761}
+#socorro button:focus-visible{outline:3px solid #fee761;outline-offset:2px}
+#socorro button:disabled{opacity:.45;cursor:default}
+#socorro #soP{margin:6px 0 8px;font-size:14px;color:#c9b896;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+#socorro #soP:empty{display:none}
+@media (max-height:520px) and (min-width:560px){#socorro>div{max-width:700px;padding:14px 16px 6px}#soB{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}}
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0" aria-label="Eldoria — tela do jogo"></canvas>
 <div id="boot">ELDORIA<small>Os Selos do Vazio · carregando…</small></div>
 <div id="err"></div>
+<div id="socorro" role="alertdialog" aria-labelledby="soT" aria-describedby="soD"><div><h1 id="soT"></h1><p id="soD"></p><div id="soB"></div><p id="soP"></p></div></div>
 <script>
 window.addEventListener('error', function (e) {
+  if (window.G && G.pronto) { G.showErr(e.error || e.message); return; }
   var b = document.getElementById('err');
   b.style.display = 'block';
   b.textContent += (e.message || e) + (e.lineno ? ' (linha ' + e.lineno + ')' : '') + '\n';
@@ -42,7 +55,7 @@ window.addEventListener('error', function (e) {
 //  Este arquivo não toca no DOM: é carregado também pelos testes em Node.
 // =====================================================================
 const G = (globalThis.G = globalThis.G || {});
-G.VERSION = '1.0.0'; G.BUILD = 'de3351cb';
+G.VERSION = '1.0.0'; G.BUILD = '7b5c3bc9';
 G.D = G.D || {};   // dados (classes, habilidades, itens, inimigos, mapas, diálogos)
 G.S = G.S || {};   // sistemas (personagem, árvore, inventário, party, missões, combate, mundo, salvamento)
 G.R = G.R || {};   // arte e renderização
@@ -193,11 +206,16 @@ G.PAL = PAL;
 
 // Quando a placa de vídeo reinicia (o notebook acorda, o driver se atualiza), o navegador apaga todos os desenhos
 // guardados. Cada módulo registra aqui como esvaziar os seus, e o laço principal refaz tudo no quadro seguinte.
-const perda = { houve: false, limpa: [], avisa: () => { perda.houve = true; } };
-function mkCanvas(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h; c.addEventListener('contextrestored', perda.avisa);
-  const x = c.getContext('2d');
+// O Safari apaga sem avisar: as provas são desenhos que nunca mudam (as letras, o chão do mapa). Se um deles sumiu, refaz tudo.
+const perda = { houve: false, vez: 0, limpa: [], provas: [], cega: false, avisa: () => { perda.houve = true; } };
+const perdeu = (x) => !!(x && x.isContextLost && x.isContextLost());
+// lido: o rascunho que vai ganhar contorno. Ler de volta um desenho feito na placa de vídeo para tudo por dezenas de milésimos, e
+// entrar num mapa novo pede dezenas de leituras; na memória comum a leitura é instantânea
+function mkCanvas(w, h, lido) {
+  const c = document.createElement('canvas'), vez = perda.vez;
+  c.width = w; c.height = h; c.addEventListener('contextrestored', () => { if (vez === perda.vez) perda.avisa(); }); // os que já foram trocados não contam
+  const x = c.getContext('2d', lido ? { willReadFrequently: true } : undefined);
+  if (!x) { perda.avisa(); throw new Error('o navegador ficou sem memória para os desenhos'); } // o quadro seguinte solta os antigos e refaz só o que está na tela
   x.imageSmoothingEnabled = false;
   return { c, x };
 }
@@ -299,8 +317,24 @@ function scaleCanvas(src, k) {
   return o.c;
 }
 const aoPerder = (f) => perda.limpa.push(f);
-function refazDesenhos() { if (!perda.houve) return false; perda.houve = false; for (const f of perda.limpa) f(); return true; }
-Object.assign(G.R, { perda, aoPerder, refazDesenhos, mkCanvas, hexRgb, rgbHex, shade, mix, rgba, px, rect, hline, vline, disc, ellipse, line, pmap, outlineCanvas, flipH, silhouette, scaleCanvas });
+// de trás para a frente: primeiro cada módulo devolve a memória dos seus desenhos, e só no fim as letras são feitas de novo
+function refazDesenhos() {
+  if (!perda.houve) return false;
+  perda.houve = false; perda.vez++; let erro = null;
+  for (const f of perda.limpa.slice().reverse()) try { f(); } catch (e) { erro = e; }
+  if (erro) throw erro;
+  return true;
+}
+function sumiu() {
+  if (perda.cega) return false;
+  for (const prova of perda.provas) {
+    const q = prova(); if (!q) continue;
+    let d; try { d = q[0].getContext('2d').getImageData(q[1], q[2], q[3], q[4]).data; } catch (e) { perda.cega = true; return false; }
+    if (!d.some((v, i) => i % 4 === 3 && v)) return true;
+  }
+  return false;
+}
+Object.assign(G.R, { perda, perdeu, aoPerder, refazDesenhos, sumiu, mkCanvas, hexRgb, rgbHex, shade, mix, rgba, px, rect, hline, vline, disc, ellipse, line, pmap, outlineCanvas, flipH, silhouette, scaleCanvas });
 
 // ==== 02-font.js ====
 // =====================================================================
@@ -473,6 +507,7 @@ const Font = {
 };
 G.FONT = FONT;
 G.Font = Font;
+if (G.R && G.R.perda) G.R.perda.provas.push(() => [Font.atlas, Font.pos.M, 0, FONT.glyphs.M.w, FONT.H]);
 
 // ==== 03-art-tiles.js ====
 // =====================================================================
@@ -487,7 +522,7 @@ const TArt = (() => {
   G.R.aoPerder(() => { for (const k in spr) delete spr[k]; });
   function sprite(key, w, h, fn, outline) {
     if (spr[key]) return spr[key];
-    const { c, x } = mkCanvas(w, h);
+    const { c, x } = mkCanvas(w, h, outline);
     fn(x);
     spr[key] = outline ? outlineCanvas(c, outline) : c;
     return spr[key];
@@ -1306,7 +1341,7 @@ const Chars = (() => {
   function one(Lraw) {
     const key = JSON.stringify(Lraw);
     if (ocache[key]) return ocache[key];
-    const a = mkCanvas(16, 24); front(a.x, defaults(Lraw), 0);
+    const a = mkCanvas(16, 24, 1); front(a.x, defaults(Lraw), 0);
     if (++nOne > 900) { ocache = {}; nOne = 1; }
     return (ocache[key] = outlineCanvas(a.c, OUT));
   }
@@ -1318,9 +1353,9 @@ const Chars = (() => {
     const L = defaults(Lraw);
     const { c, x } = mkCanvas(48, 96);
     for (let f = 0; f < 3; f++) {
-      const a = mkCanvas(16, 24); front(a.x, L, f); x.drawImage(outlineCanvas(a.c, OUT), f * 16, 0);
-      const b = mkCanvas(16, 24); side(b.x, L, f); const sb = outlineCanvas(b.c, OUT); x.drawImage(sb, f * 16, 24); x.drawImage(flipH(sb), f * 16, 48);
-      const d = mkCanvas(16, 24); back(d.x, L, f); x.drawImage(outlineCanvas(d.c, OUT), f * 16, 72);
+      const a = mkCanvas(16, 24, 1); front(a.x, L, f); x.drawImage(outlineCanvas(a.c, OUT), f * 16, 0);
+      const b = mkCanvas(16, 24, 1); side(b.x, L, f); const sb = outlineCanvas(b.c, OUT); x.drawImage(sb, f * 16, 24); x.drawImage(flipH(sb), f * 16, 48);
+      const d = mkCanvas(16, 24, 1); back(d.x, L, f); x.drawImage(outlineCanvas(d.c, OUT), f * 16, 72);
     }
     if (++nCache > 500) { cache = {}; nCache = 1; }
     cache[key] = c;
@@ -1331,7 +1366,7 @@ const Chars = (() => {
     const key = JSON.stringify(Lraw);
     if (pcache[key]) return pcache[key];
     const L = defaults(Lraw);
-    const { c, x } = mkCanvas(32, 32);
+    const { c, x } = mkCanvas(32, 32, 1);
     const sk = L.skin, sk2 = shade(sk, -0.18), sk3 = shade(sk, -0.32), hc = L.hair, hh = shade(hc, 0.25), hd = shade(hc, -0.25);
     const hs = L.hat ? L.hat.t : null, hood = hs === 'hood' || hs === 'hoodmask' || hs === 'cowl';
     // ombros / roupa
@@ -1716,7 +1751,7 @@ const Mon = (() => {
     const key = art + JSON.stringify(palIn) + s + JSON.stringify(v);
     if (cache[key]) return cache[key];
     const pl = plans[art] || plans.slime, P = pal(palIn || {});
-    const { c, x } = mkCanvas(Math.ceil(pl.w * s) + 2, Math.ceil(pl.h * s) + 2);
+    const { c, x } = mkCanvas(Math.ceil(pl.w * s) + 2, Math.ceil(pl.h * s) + 2, 1);
     x.save(); x.translate(1, 1); pl.f(x, P, s, v); x.restore();
     const out = outlineCanvas(c, OUT);
     cache[key] = out;
@@ -1754,10 +1789,13 @@ const Mon = (() => {
     cache[key] = out;
     return out;
   }
+  // o mesmo desenho virado para a esquerda. É pedido a cada quadro: sem guardar, cada monstro virado criava 60 desenhos por segundo
+  let virados = new WeakMap();
+  function virado(cv) { let o = virados.get(cv); if (!o) { o = flipH(cv); virados.set(cv, o); } return o; }
   const white = {};
-  G.R.aoPerder(() => { for (const k in cache) delete cache[k]; for (const k in white) delete white[k]; });
+  G.R.aoPerder(() => { for (const k in cache) delete cache[k]; for (const k in white) delete white[k]; virados = new WeakMap(); });
   function flash(cv) { const k = cv; if (white[k.__id]) return white[k.__id]; k.__id = k.__id || uid('w'); const w = G.R.silhouette(cv, '#ffffff'); white[k.__id] = w; return w; }
-  return { body, human, get, mini, flash, plans, flipH };
+  return { body, human, get, mini, flash, plans, flipH: virado };
 })();
 G.R.Mon = Mon;
 
@@ -1893,7 +1931,7 @@ const Icons = (() => {
   function get(name) {
     if (cache[name]) return cache[name];
     const f = D[name] || D.quest;
-    const { c, x } = mkCanvas(12, 12);
+    const { c, x } = mkCanvas(12, 12, 1);
     f.call(D, x);
     cache[name] = outlineCanvas(c, '#0f0b14');
     return cache[name];
@@ -2040,7 +2078,8 @@ const Audio8 = (() => {
   };
   function sched() {
     const tr = A.track; if (!tr || !A.ctx) return;
-    const T = tr.T, dt = 60 / T.bpm / 4, out = tr.g;
+    const T = tr.T, dt = 60 / T.bpm / 4, out = tr.g, atraso = A.ctx.currentTime - tr.next;
+    if (atraso > 1) { const n = Math.ceil(atraso / dt); tr.step += n; tr.next += n * dt; } // a página ficou parada: segue do ponto certo, sem tocar de uma vez tudo o que passou
     while (tr.next < A.ctx.currentTime + 0.25) {
       const s = tr.step % tr.c.steps, bar = Math.floor(s / 16), b16 = s % 16, ch = T.prog[bar], t = tr.next;
       const n = tr.c.mel[s];
@@ -12340,12 +12379,12 @@ const Online = (() => {
   function write() {
     if (!ativo() || !atual) return false;
     if (G.SC.explore && G.SC.explore.syncWorld && G.scene && G.scene.has(G.SC.explore)) G.SC.explore.syncWorld();
-    ls().lsSet(KEY + atual, JSON.stringify({ v: 1, at: Date.now(), meta: meta(), st: G.st }));
+    ls().grava(KEY + atual, { v: 1, at: Date.now(), meta: meta(), st: G.st });
     return true;
   }
-  function read(slot) { const s = ls().lsGet(KEY + slot); if (!s) return null; try { const d = JSON.parse(s); return d && d.st && d.st.online ? d : null; } catch (e) { return null; } }
+  function read(slot) { const d = ls().abreOuAntes(KEY + slot); return d && d.st.online ? d : null; }
   const list = () => SLOTS.map((k) => ({ slot: k, data: read(k) }));
-  function erase(slot) { ls().lsDel(KEY + slot); if (atual === slot) atual = null; }
+  function erase(slot) { ls().lsDel(KEY + slot); ls().lsDel(KEY + slot + ls().ANTES); if (atual === slot) atual = null; }
   // coloca o personagem do espaço em jogo
   function enter(slot) {
     const d = read(slot); if (!d) return false;
@@ -12588,6 +12627,7 @@ const Game = (() => {
     G.S.Inv.add('racao', 2);
     const sp = G.D.MAPS.pedra_clara.start;
     G.st.world.x = sp[0]; G.st.world.y = sp[1]; G.st.world.dir = sp[2] || 0;
+    G.S.Save.visto();
     return G.st;
   }
   return { newGame, newHero, blank };
@@ -12601,9 +12641,20 @@ const Save = (() => {
   function lsGet(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch (e) {} return mem[k] || null; }
   function lsDel(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} }
   function lsSet(k, v) { mem[k] = v; try { localStorage.setItem(k, v); return true; } catch (e) { if (!warned) { warned = true; G.notify && G.notify('Este navegador bloqueou o salvamento permanente; o progresso fica só nesta sessão.', '#e43b44'); } return false; } }
-  function meta() {
-    const s = G.st, m = G.D.MAPS[s.world.map];
-    return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : '?', time: Math.floor(s.time), party: s.party.map((id) => (id === 'hero' ? s.hero.cls : s.comps[id] ? s.comps[id].name : id)), gold: s.gold, quest: mainQuestText() };
+  // Além do salvamento automático fica guardado o de uns minutos antes, ou do mapa anterior. Se um se estragar, vale o outro:
+  // um arquivo ruim nunca deixa a pessoa sem a aventura.
+  const ANTES = '.antes', IDADE = 8 * 60e3;
+  const serve = (d) => { const s = d && d.st, h = s && s.hero; return !!(h && G.D.CLASSES[h.cls] && s.world && Array.isArray(s.party) && Array.isArray(s.inv)); };
+  function abre(k) { const s = lsGet(k); if (!s) return null; try { const d = JSON.parse(s); return serve(d) ? d : null; } catch (e) { return null; } }
+  function grava(k, d) {
+    const a = abre(k), b = a && abre(k + ANTES);
+    if (a && (!b || !(a.at - b.at < IDADE) || a.st.world.map !== d.st.world.map || a.st.hero.cls !== b.st.hero.cls)) lsSet(k + ANTES, lsGet(k));
+    return lsSet(k, JSON.stringify(d));
+  }
+  const abreOuAntes = (k) => abre(k) || abre(k + ANTES);
+  function meta(outro) {
+    const s = outro || G.st, m = G.D.MAPS[s.world.map];
+    return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : '?', time: Math.floor(s.time), party: s.party.map((id) => (id === 'hero' ? s.hero.cls : s.comps[id] ? s.comps[id].name : id)), gold: s.gold, quest: outro ? '' : mainQuestText() };
   }
   function mainQuestText() { const a = G.S.Quest.active('main'); return a.length ? G.D.QUESTS[a[0]].n : ''; }
   function write(slot) {
@@ -12611,22 +12662,39 @@ const Save = (() => {
     if (G.st.online) return G.S.Online.write(); // o personagem online tem o espaço dele; os da história ficam intocados
     if (G.SC.explore && G.SC.explore.syncWorld) G.SC.explore.syncWorld();
     const data = { v: 1, at: Date.now(), meta: meta(), st: G.st };
-    const ok = lsSet(KEY + slot, JSON.stringify(data));
-    return ok || true;
-  }
-  function read(slot) { const s = lsGet(KEY + slot); if (!s) return null; try { return JSON.parse(s); } catch (e) { return null; } }
-  function list() { return ['auto', '1', '2', '3'].map((k) => ({ slot: k, data: read(k) })); }
-  function load(slot) {
-    const d = read(slot); if (!d || !d.st) return false;
-    G.st = d.st;
-    migrate(G.st);
+    if (slot === 'auto') { grava(KEY + slot, data); meu = data.at; } else lsSet(KEY + slot, JSON.stringify(data));
     return true;
   }
+  // gravação silenciosa, de minuto em minuto: não passa por cima de um salvamento mais novo feito em outra aba
+  let meu = 0; // quando esta página leu ou gravou pela última vez
+  const visto = () => { meu = Date.now(); };
+  function quieto() { const d = abre(KEY + 'auto'); return d && d.at > meu ? false : write('auto'); }
+  function read(slot) { const d = slot === 'auto' ? abreOuAntes(KEY + slot) : abre(KEY + slot); if (d && !(d.meta && d.meta.cls)) d.meta = meta(d.st); return d; }
+  function list() { return ['auto', '1', '2', '3'].map((k) => ({ slot: k, data: read(k) })); }
+  const antes = () => abre(KEY + 'auto' + ANTES);
+  function load(slot, reserva) {
+    const d = reserva ? antes() : read(slot); if (!d) return false;
+    G.st = d.st;
+    migrate(G.st);
+    visto();
+    return true;
+  }
+  // salvamentos antigos ou com pedaços estragados: o que falta é refeito e o que o jogo não conhece sai
   function migrate(s) {
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}), num = (v) => (Number.isFinite(v) ? v : 0), w = s.world, tem = (e) => !!(e && G.D.ITEMS[e.id]);
+    for (const k of ['flags', 'quests', 'rep', 'comps']) s[k] = obj(s[k]);
+    for (const k of ['visited', 'chests', 'killed', 'ents', 'towns']) w[k] = obj(w[k]);
+    s.lore = Array.isArray(s.lore) ? s.lore : []; s.gold = num(s.gold); s.time = num(s.time);
+    s.party = ['hero'].concat(s.party.filter((id) => id !== 'hero' && s.comps[id])); s.inv = s.inv.filter(tem);
     s.hero.g = s.hero.g === 'f' ? 'f' : 'm'; s.hero.look = G.S.Look.clean(s.hero.look, s.hero.cls);
     s.world.towns = s.world.towns || {}; s.guild = s.guild || { rank: 0, pts: 0, done: 0, board: {}, defs: {} };
     s.stats = s.stats || { kills: 0, battles: 0, steps: 0, deaths: 0, wins: 0 };
     for (const id in s.guild.defs) G.D.QUESTS[id] = Object.assign({}, s.guild.defs[id]);
+    for (const id in s.quests) if (!G.D.QUESTS[id]) delete s.quests[id];
+    for (const c of [s.hero].concat(Object.values(s.comps))) {
+      for (const k in c.eq) if (c.eq[k] && !tem(c.eq[k])) c.eq[k] = null;
+      if (!Number.isFinite(c.hp)) G.S.Char.full(c); else if (!Number.isFinite(c.mp)) c.mp = G.S.Char.stats(c).maxRes;
+    }
   }
   let lastAuto = 0;
   function auto(force) {
@@ -12640,7 +12708,7 @@ const Save = (() => {
   }
   function any() { return list().some((s) => s.data); }
   function latest() { let best = null; for (const s of list()) if (s.data && (!best || s.data.at > best.data.at)) best = s; return best; }
-  return { write, read, list, load, auto, any, latest, migrate, lsGet, lsSet, lsDel };
+  return { write, read, list, load, auto, any, latest, migrate, lsGet, lsSet, lsDel, grava, abreOuAntes, quieto, visto, antes, ANTES };
 })();
 G.S.Save = Save;
 
@@ -12711,7 +12779,7 @@ const Input = {
     this.canvas = canvas;
     const block = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace']);
     addEventListener('keydown', (e) => {
-      if (TextField.id) return; // digitando: as teclas são do campo de texto
+      if (TextField.id || G.parado) return; // digitando, ou com o painel de socorro aberto: as teclas são da página
       if (G.Cel.on) G.Cel.volta();
       if (block.has(e.code)) e.preventDefault();
       if (!this.keys[e.code]) {
@@ -13159,10 +13227,11 @@ const Render = (() => {
     R.resize();
     addEventListener('resize', () => R.resize());
   };
-  R.resize = function () {
+  // novo: joga fora as telas de apoio (os desenhos foram apagados); numa mudança de tamanho elas só mudam de medida
+  R.resize = function (novo) {
     let W, H; const cel = G.Cel.on, est = R.cv.style;
     if (cel) { // celular: desenhado várias vezes menor e ampliado sem borrar pelo navegador
-      if (G.TextField.id) return;
+      if (G.TextField.id && !novo) return;
       const dpr = window.devicePixelRatio || 1, lw = Math.max(200, innerWidth) * dpr, lh = Math.max(200, innerHeight) * dpr, e = G.Cel.escala(lw, lh, dpr);
       W = Math.ceil(lw / e.m); H = Math.ceil(lh / e.m); R.K = e.K / e.m; R.S = e.S / e.m;
       est.width = (W * e.m) / dpr + 'px'; est.height = (H * e.m) / dpr + 'px';
@@ -13176,8 +13245,11 @@ const Render = (() => {
     }
     R.cv.width = W; R.cv.height = H; R.W = W; R.H = H;
     R.vw = Math.ceil(W / R.S) + 1; R.vh = Math.ceil(H / R.S) + 1;
-    const w = mkCanvas(R.vw, R.vh); R.wc = w.c; R.wx = w.x;
-    const l = mkCanvas(R.vw, R.vh); R.lc = l.c; R.lx = l.x;
+    for (const [c, x] of [['wc', 'wx'], ['lc', 'lx']]) {
+      if (R[c] && !novo) { R[c].width = R.vw; R[c].height = R.vh; R[x].imageSmoothingEnabled = false; continue; }
+      if (R[c] && !G.R.perdeu(R[x])) R[c].width = R[c].height = 1;
+      const n = mkCanvas(R.vw, R.vh); R[c] = n.c; R[x] = n.x;
+    }
     R.ctx.imageSmoothingEnabled = false;
     if (G.UI && G.UI.resize) G.UI.resize();
     R.vis = cel && G.Cel.painel() ? Math.ceil((H - G.Cel.painel() * R.K) / R.S) + 1 : 0; // linhas do mundo que ficam acima do painel de controles
@@ -13216,11 +13288,13 @@ const Render = (() => {
     if (lights && d.glow) lights.push({ x: X + 8, y: ok === 'torch' ? Y - 6 : Y + 8, r: ok === 'torch' || ok === 'brazier' || ok === 'campfire' ? 46 : ok === 'lamp' ? 40 : 30, c: d.glow });
   }
   const montados = []; // os mapas desenhados por último; os mais antigos devolvem a memória
-  G.R.aoPerder(() => { for (const m of montados) m._layers = null; montados.length = 0; });
+  const devolve = (m) => { const L = m._layers; m._layers = null; if (L) for (const x of [L.x0, L.x1, L.x2]) if (!G.R.perdeu(x)) x.canvas.width = x.canvas.height = 1; };
+  G.R.aoPerder(() => { montados.forEach(devolve); montados.length = 0; });
+  G.R.perda.provas.push(() => { const m = montados[montados.length - 1], c = m && m._layers && m._layers.L0; return c ? [c, c.width >> 1, c.height >> 1, 4, 4] : null; }); // o chão cobre o mapa inteiro
   R.layers = function (m) {
     if (m._layers) return m._layers;
     montados.push(m);
-    while (montados.length > (G.Cel.on ? 3 : 6)) { const v = montados.shift(), L = v._layers; v._layers = null; if (L) for (const c of [L.L0, L.L1, L.L2]) c.width = c.height = 1; }
+    while (montados.length > (G.Cel.on ? 3 : 6)) devolve(montados.shift());
     const W = m.w * 16, H = m.h * 16;
     const L0 = mkCanvas(W, H), L1 = mkCanvas(W, H), L2 = mkCanvas(W, H);
     const anims = [], lights = [];
@@ -13347,7 +13421,7 @@ const Render = (() => {
   };
   // copia o mundo para a tela na escala inteira
   R.present = function () {
-    const c = R.ctx;
+    const c = R.ctx; R.mostrou = G.time; // o quadro em que o mundo apareceu na tela
     c.imageSmoothingEnabled = false;
     c.drawImage(R.wc, 0, 0, R.vw, R.vh, 0, 0, R.vw * R.S, R.vh * R.S);
   };
@@ -13390,7 +13464,7 @@ const UI = (() => {
   U.resize = function () { U.k = G.Render.K; U.W = Math.floor(G.Render.W / U.k); U.H = Math.floor(G.Render.H / U.k); };
   U.begin = function () {
     const I = G.Input;
-    U.ctx = G.Render.ctx;
+    U.ctx = G.Render.ctx; U.ctx.globalAlpha = 1; U.atras = false; corte = null; // o quadro anterior pode ter parado no meio
     U.mx = I.mode === 'locked' ? -9 : Math.floor(I.mx / U.k); U.my = I.mode === 'locked' ? -9 : Math.floor(I.my / U.k);
     U.mdown = I.mdown; U.mpress = I.mpress; U.mrel = I.mrel; U.rpress = I.rpress; U.wheel = I.wheel;
     U.tipv = null; U.pointer = false; U.consumed = false; I.direto = null;
@@ -13408,7 +13482,7 @@ const UI = (() => {
   };
   // ---------- primitivas ----------
   U.rect = (x, y, w, h, col) => { const k = U.k; U.ctx.fillStyle = col; U.ctx.fillRect(Math.round(x * k), Math.round(y * k), Math.round(w * k), Math.round(h * k)); };
-  U.alpha = (a, fn) => { U.ctx.globalAlpha = a; fn(); U.ctx.globalAlpha = 1; };
+  U.alpha = (a, fn) => { U.ctx.globalAlpha = a; try { fn(); } finally { U.ctx.globalAlpha = 1; } };
   U.text = function (s, x, y, col, o) {
     o = o || {};
     const k = U.k * (o.s || 1);
@@ -13859,10 +13933,9 @@ function buildBg() {
 }
 // celular: em pé, um botão embaixo do outro; deitado, o título de um lado e os botões do outro
 let cfgAba = 'cfg', temSalvo = false, tSalvo = -9;
+function haSalvo() { if (G.time - tSalvo > 2 || G.time < tSalvo) { tSalvo = G.time; temSalvo = G.S.Save.any(); } return temSalvo; } // ler os salvamentos a cada quadro pesaria à toa
 function tituloCel() {
-  const U = G.UI, K = G.Kit, C = U.C, pe = U.H > U.W, mv = G.On.movimento();
-  if (G.time - tSalvo > 2 || G.time < tSalvo) { tSalvo = G.time; temSalvo = G.S.Save.any(); } // ler os salvamentos a cada quadro pesaria no celular
-  const has = temSalvo;
+  const U = G.UI, K = G.Kit, C = U.C, pe = U.H > U.W, mv = G.On.movimento(), has = haSalvo();
   if (view !== 'main') {
     const q = K.janela('Configurações'); if (q.fecha) { view = 'main'; return; }
     const r = K.faixas(q.x, q.y, q.w, 24, [['cfg', 'Ajustes'], ['como', 'Como jogar']], cfgAba); if (r) cfgAba = r;
@@ -13918,7 +13991,7 @@ TI.draw = function () {
   const bx = Math.round(U.W / 2 - 80);
   let y = Math.round(U.H * 0.5), livre = true;
   if (view === 'main') {
-    const has = G.S.Save.any();
+    const has = haSalvo();
     if (U.btn(bx, y, 160, 22, 'Novo jogo', { icon: 'star' })) { G.A.unlock(); G.A.music('title'); G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.create)); }
     y += 28;
     if (U.btn(bx, y, 160, 22, 'Continuar', { icon: 'save', dis: !has, tip: has ? 'Carregar um jogo salvo' : 'Nenhum jogo salvo ainda' })) { G.A.unlock(); G.scene.push(G.SC.saveui, { mode: 'load', title: 'Continuar' }); }
@@ -14966,11 +15039,21 @@ function facingInteractable() {
   return l[0] || null;
 }
 // ------------------------------------------------------------ ciclo da cena
+// o último lugar seguro por onde a pessoa passou
+EX.refugio = function () {
+  if (on()) { const s = G.D.MAPS[G.S.Online.HUB].start; return { map: G.S.Online.HUB, x: s[0], y: s[1] }; }
+  const c = W().lastTown; if (c && G.D.MAPS[c.map]) return { map: c.map, x: c.x, y: c.y };
+  const s = G.D.MAPS.pedra_clara.start; return { map: 'pedra_clara', x: s[0], y: s[1] };
+};
+function abreMapa(w) { try { return loadMap(w.map, w.x, w.y, w.dir || 0); } catch (e) { G.showErr(e); return false; } }
 EX.enter = function (arg) {
   arg = arg || {};
   if (!arg.online) G.On.fechaSaguao(); // a história é jogada sem conexão
-  const w = W();
-  loadMap(w.map, w.x, w.y, w.dir);
+  if (!abreMapa(W())) { // o lugar do salvamento não abre: melhor acordar na última cidade do que numa tela preta
+    const r = EX.refugio(); if (!loadMap(r.map, r.x, r.y, 0)) throw new Error('nenhum mapa abriu');
+    G.notify('O lugar onde você estava não abriu. Você voltou para ' + M.name + '.', '#fee761', 'flag');
+  }
+  if (DIRS.every(([a, b]) => blocked(P.x + a, P.y + b, P))) loadMap(M.id, null, null, 0); // num canto sem saída: volta para a entrada
   busy = false; pendingWarp = null; EX.wait = null; hintT = 0;
   G.textVars.ouro = () => fmtGold(G.st.gold);
   if (arg.newGame) runScript('intro', {});
@@ -14978,6 +15061,12 @@ EX.enter = function (arg) {
 };
 EX.syncWorld = function () { if (!P || !M) return; const w = W(); w.map = M.id; w.x = P.moving ? P.tx : P.x; w.y = P.moving ? P.ty : P.y; w.dir = P.dir; };
 EX.livre = () => !busy && !G.Render.trans;
+// o vigia do laço principal pergunta: não há nada para mostrar? está esperando algo que não existe mais?
+EX.vazio = () => !M || !P;
+EX.andando = () => !!(P && P.moving);
+EX.centro = () => (M && P ? [P.px + 8 - cam.x, P.py + 4 - cam.y] : null); // onde o herói está na tela do mundo
+EX.presa = () => busy;
+EX.solta = () => { busy = false; EX.wait = null; if (M) refresh(); };
 EX.onLockLost = function () { if (on() && G.On.escFala()) return; if (G.scene.top === EX && !busy && !G.Render.trans) openMenu(); };
 function openMenu(tab) { rota = null; G.Cel.quer = null; G.A.sfx('confirm'); busy = true; EX.wait = () => { busy = false; refresh(); EX.rebuildFollowers(); }; G.scene.push(G.SC.menu, { tab }); }
 EX.update = function (dt) {
@@ -15145,6 +15234,8 @@ function drawBeam(x, bx, by, bd, kind, camv) {
   seg('#fee761', 4); seg('#ffffff', 2);
   x.globalAlpha = 1;
 }
+// um desenho com defeito fica de fora, mas não leva os outros junto
+const comCuidado = (x, f) => { try { f(); } catch (e) { x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; G.showErr(e, true); } };
 function drawWorld(x, camv) {
   const list = [];
   for (const [bx, by, bd, kind] of beams) list.push({ y: by * 16 - 60, f: () => drawBeam(x, bx, by, bd, kind, camv) });
@@ -15158,7 +15249,7 @@ function drawWorld(x, camv) {
     list.push({ y: o.py - 0.3, f: () => { shadow(x, X, Y, 10); drawChar(x, G.R.Chars.sheet(g.look), o.andando ? 1 + (o.passo % 2) : 0, ROW[o.dir], X, Y); } });
   }
   list.sort((a, b) => a.y - b.y);
-  for (const d of list) d.f();
+  for (const d of list) comCuidado(x, d.f);
   G.Render.drawParts(x, camv);
 }
 EX.draw = function (dt, top) {
@@ -15166,6 +15257,12 @@ EX.draw = function (dt, top) {
   const R = G.Render;
   if (on()) { if (!top) { t += dt; R.updParts(dt); } mundoVivo(dt); }
   const vh = R.vh; if (R.vis) R.vh = Math.min(vh, R.vis);
+  comCuidado(R.wx, () => paisagem(dt, top));
+  R.present(); R.vh = vh;
+  if (G.Cel.on) hudCel(top); else drawHUD(top);
+};
+function paisagem(dt, top) {
+  const R = G.Render;
   R.drawMap(M, cam, t, drawWorld);
   R.ambient(M.biome, cam, top ? dt : 0, t);
   const dark = M.spec.dark || 0;
@@ -15177,9 +15274,7 @@ EX.draw = function (dt, top) {
     for (let i = 0; i < beams.length; i += 3) L.push({ x: beams[i][0] * 16 + 8, y: beams[i][1] * 16 + 8, r: 22, c: '#fee761' });
     R.lighting(dark, cam, L, M.spec.tint);
   } else if (M.spec.tint) R.lighting(0, cam, [], M.spec.tint);
-  R.present(); R.vh = vh;
-  if (G.Cel.on) hudCel(top); else drawHUD(top);
-};
+}
 // os máximos de vida e de energia só mudam com nível, item ou efeito: conferir quatro vezes por segundo basta
 let fichas = new Map(), fichasT = 0;
 function fichaCel(c) { if (t - fichasT > 0.25 || t < fichasT) { fichas.clear(); fichasT = t; } let s = fichas.get(c); if (!s) { s = G.S.Char.stats(c); fichas.set(c, s); } return s; }
@@ -15431,6 +15526,8 @@ function close() {
 }
 // altura onde começa a conversa (com as opções): os avisos ficam acima disso
 DL.atual = () => (ended || child ? null : cur);
+DL.presa = () => child; // esperando uma luta ou uma loja que não chegou a abrir
+DL.solta = () => DL.resume();
 DL.pula = () => { if (cur && cur.t === 'say') shown = cur.text.length; };
 DL.topo = () => G.UI.H - 78 - (cur && !child && cur.t === 'choice' ? cur.opts.length * 14 + 14 : cur && !child && cur.sp && cur.sp.name ? 8 : 0);
 // celular: caixa do tamanho do texto, tocar em qualquer lugar continua e as respostas são botões
@@ -15654,6 +15751,8 @@ BT.enter = function (arg) {
   G.A.music(enc.music || 'batalha');
   addLog(enc.boss ? 'Um inimigo poderoso!' : 'Inimigos à frente!', '#feae34');
 };
+BT.parada = () => state === 'input'; // a luta espera a escolha da pessoa
+BT.vazio = () => !B && !rede;
 // como cada um aparece na tela no começo (ou quando a cena volta no meio da luta)
 function prepara() {
   for (const u of B.units) { u.dhp = u.hp; u.ghp = u.hp; u.dres = u.res; u.dko = u.ko; u.dbar = null; u.shown = !u.gone; u.fl = 0; u.off = 0; u.alpha = u.ko && u.kind !== 'hero' ? 0 : 1; }
@@ -17046,7 +17145,7 @@ function drawSys(x, y, w, h) {
     B('Controles', 'quest', () => { sysView = 'keys'; confirmQuit = false; });
     u.wrap('O personagem online é salvo sozinho neste navegador, separado dos salvamentos da história.', x + 8, yy + 4, lw - 16, u.C.mute);
   } else {
-  B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave, tip: 'Três espaços de salvamento. O jogo também salva sozinho em momentos importantes.' });
+  B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave, tip: 'Três espaços de salvamento. O jogo também salva sozinho a cada minuto e nos momentos importantes.' });
   B('Carregar jogo', 'book', () => G.scene.push(G.SC.saveui, { mode: 'load' }));
   B('Configurações', 'gear', () => { sysView = 'cfg'; });
   B('Controles', 'quest', () => { sysView = 'keys'; });
@@ -17061,7 +17160,7 @@ function drawSys(x, y, w, h) {
     return;
   }
   if (confirmQuit) {
-    u.wrap('Voltar ao menu principal? O progresso desde o último salvamento será perdido (o salvamento automático acontece ao entrar em cidades, ao concluir missões e após chefes).', rx + 10, y + 10, rw - 20, u.C.ink);
+    u.wrap('Voltar ao menu principal? O progresso desde o último salvamento será perdido (o jogo salva sozinho a cada minuto de exploração, ao entrar em cidades, ao concluir missões e após chefes).', rx + 10, y + 10, rw - 20, u.C.ink);
     if (u.btn(rx + 10, y + 60, 120, 18, 'Salvar e sair', { icon: 'save', left: 1 })) { G.S.Save.auto(true); G.scene.replace(G.SC.title); }
     if (u.btn(rx + 136, y + 60, 100, 18, 'Sair sem salvar')) G.scene.replace(G.SC.title);
     if (u.btn(rx + 242, y + 60, 70, 18, 'Cancelar')) confirmQuit = false;
@@ -17439,7 +17538,7 @@ function opcoes({ x, y, w, h }) {
       if (o.direto) { const a = u.visivel(X, Y, cw - 4, 30); if (a) G.Cel.poeDireto(Object.assign(a, { fn: o.direto })); }
     }
     yy += Math.ceil(l.length / cols) * 33 + 5;
-    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho, separado dos salvamentos da história.' : 'O jogo também salva sozinho: ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
+    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho, separado dos salvamentos da história.' : 'O jogo também salva sozinho: a cada minuto, ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
     return yy + 4;
   });
 }
@@ -17575,10 +17674,10 @@ const On = (() => {
     return { ok: true };
   }
   // volta ao saguão
-  function sai() {
+  function sai(semGravar) {
     G.TextField.close(); G.inBattle = false;
     Mu().sairDoGrupo(); Mu().parar();
-    solta(); Ol().leave();
+    solta(); Ol().leave(semGravar);
   }
   function fechaPagina() { if (!jogando()) { if (relogio) Mu().sair(); return; } Ol().write(); solta(); Mu().sair(); }
 
@@ -18103,13 +18202,13 @@ let svMode = 'save', svTitle = '', svConfirm = null, svMsg = '';
 SV.enter = function (arg) { svMode = (arg && arg.mode) || 'save'; svTitle = (arg && arg.title) || (svMode === 'save' ? 'Salvar jogo' : 'Carregar jogo'); svConfirm = null; svMsg = ''; svLista = null; };
 SV.update = function () {};
 function slotLabel(s) { return s === 'auto' ? 'Automático' : 'Espaço ' + s; }
-const grava = (slot) => { G.S.Save.write(slot); svConfirm = null; svMsg = 'Jogo salvo em ' + slotLabel(slot) + '.'; G.A.sfx('save'); G.showSaveIcon(); };
+const grava = (slot) => { G.S.Save.write(slot); svConfirm = null; svLista = null; svMsg = 'Jogo salvo em ' + slotLabel(slot) + '.'; G.A.sfx('save'); G.showSaveIcon(); };
 const carrega = (slot) => { if (G.S.Save.load(slot)) { G.A.sfx('confirm'); G.Render.startTrans('fade', 0.6, () => { G.scene.replace(G.SC.explore); }); } };
 let svLista = null, svT = -9;
-function salvosCel() { // o cartão inteiro é o botão. A lista é relida de tempos em tempos, e não a cada quadro
+function salvos() { if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list(); svT = G.time; } return svLista; } // relidos de tempos em tempos, e não a cada quadro
+function salvosCel() { // o cartão inteiro é o botão
   const u = U(), K = G.Kit, C = u.C, q = K.janela(svTitle); if (q.fecha) { sai(); return; }
-  if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list(); svT = G.time; }
-  const l = svLista.filter((s) => !(svMode === 'save' && s.slot === 'auto')), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
+  const l = salvos().filter((s) => !(svMode === 'save' && s.slot === 'auto')), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
   K.rola('salvos', q.x, q.y, q.w, q.h, (y0) => {
     if (svMode === 'save') y0 += u.wrap('Escolha onde guardar a aventura.', q.x + 3, y0 + 1, q.w - 6, C.ink2) + 5;
     l.forEach(({ slot, data }, i) => {
@@ -18126,7 +18225,7 @@ function salvosCel() { // o cartão inteiro é o botão. A lista é relida de te
         u.text(u.fit(tm + ' de jogo · ' + dois(D.getDate()) + '/' + dois(D.getMonth() + 1) + ' às ' + dois(D.getHours()) + ':' + dois(D.getMinutes()), w - 52), X + 45, Y + 39, C.mute);
       }
       if (!toca) return; G.A.sfx('click');
-      const feito = () => { grava(slot); svLista = null; G.notify(svMsg, C.good, 'save'); };
+      const feito = () => { grava(slot); G.notify(svMsg, C.good, 'save'); };
       if (svMode !== 'save') carrega(slot); else if (!data) feito();
       else G.folha({ t: 'Gravar por cima?', ic: 'save', linhas: 'O que está salvo em ' + slotLabel(slot) + ' dá lugar ao jogo de agora.', acoes: [{ n: 'Salvar aqui', forte: true, fn: feito }], fechar: 'Cancelar' });
     });
@@ -18138,7 +18237,7 @@ SV.draw = function () {
   if (U().toque) { salvosCel(); return; }
   const u = U(), f = frame(svTitle, 420, 250);
   let y = f.y + 22;
-  for (const { slot, data } of G.S.Save.list()) {
+  for (const { slot, data } of salvos()) {
     if (svMode === 'save' && slot === 'auto') continue;
     u.panel(f.x + 8, y, f.w - 16, 38, 'inset');
     u.text(slotLabel(slot), f.x + 14, y + 5, u.C.gold);
@@ -18181,7 +18280,7 @@ GO.draw = function () {
   if (goT < 1) return;
   const cel = u.toque, bw = cel ? Math.min(240, u.W - 16) : 220, bh = cel ? 29 : 20, bx = Math.round(u.W / 2 - bw / 2);
   let y = Math.round(baixa ? u.H - 3 * (bh + 4) - 12 : u.H * 0.5);
-  if (goSalvo === undefined || !cel) goSalvo = G.S.Save.latest();
+  if (goSalvo === undefined) goSalvo = G.S.Save.latest();
   const latest = goSalvo;
   if (u.btn(bx, y, bw, bh, 'Carregar o último salvamento', { dis: !latest, icon: 'save', left: 1 })) { if (G.S.Save.load(latest.slot)) G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.explore)); }
   y += bh + (cel ? 4 : 6);
@@ -18377,7 +18476,7 @@ LO.enter = function (arg) {
   G.On.abreSaguao();
   le();
   G.A.music('title');
-  if (arg && arg.play) entra(arg.play);
+  if (arg && arg.play) entra(arg.play, arg.bastiao);
 };
 LO.update = function (dt) { t += dt; if (G.Input.p('Escape')) volta(); };
 function volta() {
@@ -18387,9 +18486,10 @@ function volta() {
   if (apaga) { apaga = null; return; }
   G.On.fechaSaguao(); G.scene.replace(G.SC.title);
 }
-function entra(slot) {
+function entra(slot, bastiao) {
   const r = G.On.entra(slot);
   if (!r.ok) { aviso = r.why; G.A.sfx('error'); return; }
+  if (bastiao) Ol().aoBastiao();
   G.scene.replace(G.SC.explore, { online: 1 });
 }
 const some = (fn) => { G.A.sfx('confirm'); G.Render.startTrans('fade', 0.6, fn); };
@@ -18558,11 +18658,29 @@ LO.draw = function () {
   G.scene = {
     get top() { return stack[stack.length - 1]; },
     get stack() { return stack; },
-    push(sc, arg) { const prev = stack[stack.length - 1]; if (prev && prev.pause) prev.pause(); stack.push(sc); sc.enter && sc.enter(arg); G.Input.flush(); applyMouse(); },
-    pop(val) { const sc = stack.pop(); sc && sc.exit && sc.exit(); const top = stack[stack.length - 1]; if (top && top.resume) top.resume(val); G.Input.flush(); applyMouse(); return sc; },
-    replace(sc, arg) { while (stack.length) { const s = stack.pop(); s.exit && s.exit(); } stack.push(sc); sc.enter && sc.enter(arg); G.Input.flush(); applyMouse(); },
+    push(sc, arg) {
+      const prev = stack[stack.length - 1]; if (prev && prev.pause) prev.pause();
+      stack.push(sc);
+      try { sc.enter && sc.enter(arg); } catch (e) { showErr(e); const i = stack.lastIndexOf(sc); if (i > 0) { fecha(sc); stack.length = i; } } // uma tela que não abre sai da frente
+      G.Input.flush(); applyMouse();
+    },
+    pop(val) {
+      if (stack.length < 2) return null; // fechar a última tela deixaria tudo preto e sem resposta
+      const sc = stack.pop(); fecha(sc); const top = stack[stack.length - 1]; if (top.resume) top.resume(val); G.Input.flush(); applyMouse(); return sc;
+    },
+    replace(sc, arg) {
+      while (stack.length) fecha(stack.pop());
+      G.Kit.fecha();
+      stack.push(sc);
+      try { sc.enter && sc.enter(arg); } catch (e) {
+        showErr(e); stack.length = 0; stack.push(G.SC.title);
+        if (sc !== G.SC.title) { etapa(() => G.SC.title.enter && G.SC.title.enter()); G.notify('Essa parte do jogo não abriu. Escolha Continuar para voltar à sua aventura.', '#fee761'); }
+      }
+      G.Input.flush(); applyMouse();
+    },
     has(sc) { return stack.includes(sc); },
   };
+  const fecha = (sc) => { try { sc.exit && sc.exit(); } catch (e) { showErr(e); } };
   function applyMouse() { const t = stack[stack.length - 1]; G.Input.setMode(t && t.mouse === 'locked' ? 'locked' : 'free'); }
   G.applyMouse = applyMouse;
 
@@ -18614,50 +18732,170 @@ LO.draw = function () {
     if (saveIconT > 0) { saveIconT -= dt; U.alpha(Math.min(1, saveIconT * 2), () => { G.Icons.draw('save', U.W - 18, U.H - 32); U.text('Salvo', U.W - 22, U.H - 29, '#c9b896', { align: 'right' }); }); }
   }
 
-  // ---------- erros visíveis ----------
-  function showErr(e) { const b = document.getElementById('err'); if (b) { b.style.display = 'block'; b.textContent += (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n') : e) + '\n'; } console.error(e); }
+  // ---------- erros ----------
+  // Um defeito isolado vai para o diário, neste navegador, e o jogo segue. Se ele se repete quadro após quadro, quem resolve é o
+  // vigia, mais abaixo. 'leve': só um desenho falhou, dá para continuar jogando.
+  const DIARIO = 'eldoria.diario';
+  let grave = false, leve = false, noQuadro = false, ultimo = '', diario = [];
+  try { diario = JSON.parse(localStorage.getItem(DIARIO) || '[]'); } catch (e) {}
+  if (!Array.isArray(diario)) diario = [];
+  function showErr(e, soDesenho) {
+    if (noQuadro) { if (soDesenho) leve = true; else grave = true; }
+    const m = String(e), p = String((e && e.stack) || ''), t = (p.includes(m) ? p : m + '\n' + p).split('\n').slice(0, 4).join('\n').trim();
+    if (t === ultimo) return; // o mesmo defeito de novo: um registro basta
+    ultimo = t; console.error(e);
+    diario = diario.concat({ em: new Date().toISOString(), v: String(G.BUILD || '').slice(0, 8), tela: stack.map((c) => Object.keys(G.SC).find((k) => G.SC[k] === c)).join(' > '), mapa: G.st && G.st.world ? G.st.world.map : '', cel: !!(G.Cel && G.Cel.on), t }).slice(-6);
+    try { localStorage.setItem(DIARIO, JSON.stringify(diario)); } catch (x) {}
+    const b = document.getElementById('err'); if (b) { b.textContent = (b.textContent + t + '\n').slice(-3000); if (!G.pronto) b.style.display = 'block'; }
+  }
   G.showErr = showErr;
+  const etapa = (f) => { try { f(); } catch (e) { showErr(e); } };
 
   // ---------- laço ----------
-  let last = performance.now(), acc = 0;
+  // cada etapa é protegida sozinha: um erro no jogo não impede a tela de ser desenhada, nem um erro no desenho segura a transição
+  let last = performance.now();
   G.time = 0;
   function frame(now) {
     requestAnimationFrame(frame);
+    if (now < last) last = now; // o relógio do aparelho pode voltar um pouco ao acordar
     if (G.Cel.on && now - last < (G.settings.eco ? 30 : 10)) return; // celular: telas de 120 Hz desenham 60 quadros por segundo; poupando bateria, 30
-    let dt = Math.min(0.05, (now - last) / 1000);
+    const vao = now - last, dt = Math.min(0.05, vao / 1000);
     last = now;
+    if (Soc.aberto) { G.Input.flush(); if (Soc.motivo === 'video' && insiste(3000) && !semImagem()) Soc.fecha(); return; } // a imagem voltou: o painel sai da frente sozinho
     G.time += dt; G.quadro = performance.now();
-    try {
-      if (G.R.refazDesenhos()) G.Render.resize();
-      const top = stack[stack.length - 1];
-      if (top && top.mouse === 'locked' && G.Input.mode !== 'locked') applyMouse();
-      G.Cel.quadro(dt);
-      G.UI.begin();
-      if (top && top.update) top.update(dt);
-      if (G.st && G.scene.top !== G.SC.title) G.st.time += dt;
-      if (G.Cel.on && (G.time - tGuarda > 60 || G.time < tGuarda)) { if (top === G.SC.explore) guardaCel(); else if (G.time < tGuarda) tGuarda = G.time; }
-      G.Render.updTrans(dt);
-      // desenha da última cena opaca até o topo
-      let i = stack.length - 1;
-      while (i > 0 && stack[i].overlay && !(G.Cel.on && stack[i].cobre)) i--; // no celular os menus tomam a tela toda: não precisa desenhar o que está atrás
-      G.Render.ctx.fillStyle = '#0f0b14'; G.Render.ctx.fillRect(0, 0, G.Render.W, G.Render.H);
-      const folha = G.Kit.aberta();
-      for (let j = i; j < stack.length; j++) { G.UI.fundo(j < stack.length - 1 || !!folha); G.cena = stack[j]; stack[j].draw && stack[j].draw(dt, j === stack.length - 1); }
-      G.UI.fundo(false);
-      if (folha) G.Kit.desenhaFolha();
-      drawToasts(dt);
-      G.Render.drawTrans();
-      G.UI.end();
-    } catch (e) { showErr(e); }
+    noQuadro = true; grave = leve = false;
+    etapa(() => confereDesenhos(vao));
+    etapa(() => joga(dt));
+    etapa(() => G.Render.updTrans(dt));
+    etapa(() => desenha(dt));
+    noQuadro = false;
     G.Input.flush(); G.Cel.fimQuadro();
+    vigia(vao);
   }
-  // ---------- celular: trocar de aplicativo ----------
-  // o navegador pode fechar uma aba escondida sem avisar: o progresso é gravado na saída e, por garantia, a cada minuto de exploração
+  function joga(dt) {
+    const top = stack[stack.length - 1];
+    if (top && top.mouse === 'locked' && G.Input.mode !== 'locked') applyMouse();
+    etapa(() => G.Cel.quadro(dt));
+    G.UI.begin();
+    if (top && top.update) top.update(dt);
+    if (G.st && G.scene.top !== G.SC.title) G.st.time += dt;
+    if (G.time - tGuarda > 60 || G.time < tGuarda) { if (top === G.SC.explore) guarda(); else if (G.time < tGuarda) tGuarda = G.time; }
+  }
+  function desenha(dt) {
+    // da última cena opaca até o topo
+    let i = stack.length - 1;
+    while (i > 0 && stack[i].overlay && !(G.Cel.on && stack[i].cobre)) i--; // no celular os menus tomam a tela toda: não precisa desenhar o que está atrás
+    G.Render.ctx.fillStyle = '#0f0b14'; G.Render.ctx.fillRect(0, 0, G.Render.W, G.Render.H);
+    const folha = G.Kit.aberta();
+    for (let j = Math.max(0, i); j < stack.length; j++) { const c = stack[j]; G.UI.fundo(j < stack.length - 1 || !!folha); G.cena = c; if (c.draw) etapa(() => c.draw(dt, j === stack.length - 1)); }
+    G.UI.fundo(false);
+    if (folha) etapa(G.Kit.desenhaFolha);
+    etapa(() => drawToasts(dt));
+    G.Render.drawTrans();
+    G.UI.end();
+  }
+
+  // ---------- desenhos apagados pelo aparelho ----------
+  // Ler um desenho de volta faz a placa de vídeo parar tudo por um instante. Por isso as conferências esperam uma hora em que ninguém
+  // repara: a pessoa parada há um tempo, ou a página que acabou de voltar a aparecer
+  let tEntrada = 0;
+  for (const ev of ['keydown', 'keyup', 'mousemove', 'mousedown', 'wheel', 'touchstart', 'touchmove', 'touchend']) addEventListener(ev, () => { tEntrada = performance.now(); }, { capture: true, passive: true });
+  const calma = (ms) => { const t = stack[stack.length - 1], S = G.SC; return performance.now() - tEntrada > ms && !(t === S.explore && t.andando()) && !(t === S.battle && !t.parada()); };
+  // os navegadores que avisam já marcaram a perda (01-gfx), e ler um desenho enquanto a placa reinicia deixaria a página parada.
+  // Nos outros as provas são conferidas de tempos em tempos, quando a página volta a aparecer e depois de um tempo parada
+  const avisa = 'oncontextlost' in document.createElement('canvas');
+  let tProva = 0, tRefeito = 0, voltou = false, semSorte = 0; // semSorte: quantas vezes seguidas refazer não adiantou
+  function confereDesenhos(vao) {
+    const P = G.R.perda, a = performance.now(), passou = a - tProva;
+    if (!avisa && !P.houve && (voltou || vao > 1500 || passou > 7000 || (passou > 2500 && calma(700)))) { tProva = a; if (G.R.sumiu()) P.avisa(); }
+    if (voltou) tBrilho = -1e9;
+    voltou = false;
+    if (G.R.refazDesenhos()) { tRefeito = a; G.Render.resize(true); semSorte = !avisa && G.R.sumiu() ? semSorte + 1 : 0; }
+  }
+  // Depois de uma queda, o navegador tenta devolver as telas por uns segundos e desiste. Só então o jogo as refaz, até dar certo
+  const semImagem = () => semSorte > 1 || [G.Render.ctx, G.Render.wx, G.Render.lx, G.Font.atlas.getContext('2d')].some(G.R.perdeu);
+  let tInsiste = 0;
+  function insiste(ms) { const a = performance.now(); if (a - tInsiste < ms) return false; tInsiste = a; G.R.perda.avisa(); etapa(() => confereDesenhos(0)); return true; }
+  addEventListener('pageshow', () => { voltou = true; });
+  // O sintoma, venha de onde vier: que parte da tela, e do mundo em volta do herói, não está escura (de 0 a 1), e se uma das provas
+  // sumiu (os bonecos podem continuar visíveis sobre um chão apagado). Quem olha é uma cópia minúscula, nova a cada vez: ler sempre a
+  // mesma faria o navegador deixar de usar a placa de vídeo
+  function brilho() {
+    const R = G.Render, c = document.createElement('canvas'), x = c.getContext('2d'), h = R.mostrou === G.time && G.SC.explore.centro(), mundo = h && h[0] > 8 && h[1] > 8 && h[0] < R.vw - 8 && h[1] < R.vh - 8;
+    if (!x) return null;
+    const provas = G.R.perda.provas.map((f) => f()).filter(Boolean), L = 32 + 8 * Math.max(2, provas.length);
+    c.width = L; c.height = 24; x.drawImage(R.cv, 0, 0, 32, 24); if (mundo) x.drawImage(R.wc, h[0] - 24, h[1] - 24, 48, 48, 32, 0, 16, 16);
+    provas.forEach((q, i) => x.drawImage(...q, 32 + i * 8, 16, 8, 8));
+    const d = x.getImageData(0, 0, L, 24).data, conta = (x0, y0, w, alt, vale) => { let n = 0; for (let j = y0; j < y0 + alt; j++) for (let i = x0; i < x0 + w; i++) if (vale((j * L + i) * 4)) n++; return n / (w * alt); }, claro = (k) => d[k] + d[k + 1] + d[k + 2] > 60;
+    return [conta(0, 0, 32, 24, claro), mundo ? conta(32, 0, 16, 16, claro) : 1, provas.some((q, i) => !conta(32 + i * 8, 16, 8, 8, (k) => d[k + 3]))];
+  }
+
+  // ---------- vigia ----------
+  // ninguém pode ficar preso numa tela preta: conta há quantos segundos algo está errado e age
+  let ruim = 0, estranho = 0, vazio = 0, perdido = 0, preso = 0, escuro = 0, tRefez = -1e9, vezesRefez = 0, tOlha = 0, tBrilho = -1, semTela = false, avisosEscuro = 0;
+  const zera = () => { ruim = estranho = vazio = perdido = preso = escuro = 0; };
+  function vigia(vao) {
+    const s = Math.min(vao, 1000) / 1000, t = stack[stack.length - 1], a = performance.now(), parada = !G.Render.trans;
+    if (a - tOlha > 400) { tOlha = a; semTela = semImagem(); if (semTela) tRefeito = a; }
+    ruim = grave ? ruim + s : Math.max(0, ruim - s * 2);
+    estranho = grave || leve ? estranho + s : Math.max(0, estranho - s * 2);
+    vazio = !t || (parada && t.vazio && t.vazio()) ? vazio + s : 0;
+    perdido = semTela ? perdido + s : 0;
+    preso = t && parada && t.presa && t.presa() ? preso + s : 0;
+    if (parada && !document.hidden && !G.R.perda.cega && a - tRefeito > 4000 && (escuro ? a - tBrilho > 1000 : a - tBrilho > 45000 || (tBrilho < tEntrada && calma(3000)))) {
+      tBrilho = a; let b = null; try { b = brilho(); } catch (e) {}
+      escuro = b && (b[0] < 0.004 || b[1] < 0.03 || b[2]) ? escuro + 1 : 0;
+      if (escuro === 2 || (escuro && b[2])) { showErr(new Error(b[2] ? 'desenhos apagados sem aviso' : 'tela escura: ' + b[0].toFixed(3) + ' e ' + b[1].toFixed(3))); G.R.perda.avisa(); } // escuro pode ser só um instante do jogo; uma prova apagada, não
+    }
+    if (estranho > 0.7 && a - tRefez > 20000 * 2 ** vezesRefez) { tRefez = a; vezesRefez++; G.R.perda.avisa(); } // primeiro, refazer todos os desenhos
+    if (perdido > 3) insiste(2500);
+    if (preso > 2.5) { preso = 0; etapa(t.solta); }
+    if (ruim > 3) socorro('erro'); else if (vazio > 3) socorro('vazio'); else if (perdido > 8) socorro('video'); else if (escuro > 2 && avisosEscuro < 3) { avisosEscuro++; socorro('escuro'); }
+  }
+
+  // ---------- socorro ----------
+  // Para quando nem refazer tudo resolve. É um painel da página, e não do canvas: aparece mesmo que o jogo não consiga desenhar nada
+  const Soc = { aberto: false, motivo: '', vezes: 0, em: -1e9 }, el = (id) => document.getElementById(id);
+  Soc.fecha = () => { Soc.aberto = G.parado = false; Soc.em = last = performance.now(); el('socorro').style.display = 'none'; zera(); semTela = false; applyMouse(); G.Render.cv.focus(); };
+  const quando = (at) => { const d = new Date(at), n = (v) => String(v).padStart(2, '0'), h = n(d.getHours()) + ':' + n(d.getMinutes()); return d.toDateString() === new Date().toDateString() ? 'hoje às ' + h : 'em ' + n(d.getDate()) + '/' + n(d.getMonth() + 1) + ' às ' + h; };
+  function socorro(motivo) {
+    if (Soc.aberto) return;
+    if (motivo !== 'erro') { showErr(new Error('socorro: ' + motivo)); if (motivo !== 'vazio') guarda(); }
+    const a = performance.now(), S = G.S.Save, st = G.st, linha = !!(st && st.online), vaga = linha ? G.S.Online.slot : null, ult = linha ? null : S.latest(), d = linha ? vaga && G.S.Online.read(vaga) : ult && ult.data, l = [];
+    Soc.vezes = a - Soc.em < 90000 ? Soc.vezes + 1 : 1; Soc.em = a; Soc.motivo = motivo; Soc.aberto = G.parado = true;
+    G.Input.larga(); G.Cel.larga(); G.Input.setMode('free');
+    const mundo = (o) => () => { G.On.sai(true); G.scene.replace(G.SC.online, Object.assign({ play: vaga }, o)); }, reserva = !linha && Soc.vezes > 1 && S.antes(), abre = (cidade, velho) => () => { if (!S.load(velho ? 'auto' : ult.slot, velho)) throw new Error('o salvamento não abriu'); if (cidade) Object.assign(G.st.world, G.SC.explore.refugio()); G.scene.replace(G.SC.explore); };
+    if (motivo !== 'vazio') l.push(['Continuar daqui', () => {}]);
+    if (linha && d) l.push(['Entrar de novo no mundo online', mundo()], ['Acordar no Bastião da Fenda', mundo({ bastiao: 1 })]);
+    if (!linha && d) l.push(['Voltar ao último salvamento', abre()], ['Acordar na última cidade', abre(true)]);
+    if (reserva && d && reserva.at < d.at) l.push(['Abrir a cópia de ' + quando(reserva.at).replace(/^em /, ''), abre(false, true)]); // da segunda vez em diante: o salvamento pode ser o problema
+    l.push(['Menu principal', () => { if (linha) { G.On.sai(true); G.On.fechaSaguao(); } G.scene.replace(G.SC.title); }]);
+    el('soT').textContent = motivo === 'video' || motivo === 'escuro' ? 'A imagem do jogo sumiu' : 'O jogo travou aqui';
+    el('soD').textContent = d ? 'Seu progresso está guardado. Último salvamento: ' + (d.meta.place || 'em viagem') + ', nível ' + d.meta.lvl + ', ' + quando(d.at) + '.' : st ? 'Esta aventura ainda não tinha sido salva.' : 'Escolha como seguir.';
+    el('soP').textContent = solta ? '' : 'Se nada disso funcionar, feche o jogo e abra de novo. O que foi salvo não se perde.';
+    const caixa = el('soB'); caixa.textContent = '';
+    const botao = (n, forte, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; if (forte) b.className = 'forte'; b.addEventListener('click', () => { if (performance.now() - a > 400) fn(b); }); caixa.appendChild(b); return b; }; // um toque que já vinha não escolhe sem querer
+    const destaque = Math.min(Soc.vezes - 1, l.length - 1);
+    const bs = l.map(([n, fn], i) => botao(n, i === destaque, (b) => {
+      try { G.Render.trans = null; G.inBattle = false; G.TextField.close(); G.Kit.fecha(); G.R.perda.avisa(); fn(); } catch (e) { showErr(e); b.disabled = true; el('soD').textContent = 'Esse caminho não abriu. Tente outro.'; return; }
+      Soc.fecha();
+    }));
+    if (solta) botao('Recarregar a página', false, () => location.reload());
+    botao('Copiar os detalhes do erro', false, (b) => {
+      const txt = 'Eldoria ' + (G.BUILD || '') + ' · ' + motivo + '\n' + navigator.userAgent + '\n' + innerWidth + ' × ' + innerHeight + '\n' + diario.map((q) => [q.em, q.tela, q.mapa].join(' · ') + '\n' + q.t).join('\n\n'), mostra = () => { el('soP').textContent = txt; };
+      try { navigator.clipboard.writeText(txt).then(() => { b.textContent = 'Copiado'; }, mostra); } catch (e) { mostra(); }
+    });
+    el('socorro').style.display = 'flex'; bs[destaque].focus();
+  }
+
+  // ---------- gravação silenciosa ----------
+  // o navegador pode fechar uma aba escondida sem avisar, e um travamento não pode custar a aventura: o progresso da história é
+  // gravado na saída e a cada minuto de exploração
   let tGuarda = 0;
-  const daHistoria = () => G.Cel.on && G.st && !G.st.online && !G.inBattle && G.scene.has(G.SC.explore) && (G.SC.explore.livre() || G.scene.has(G.SC.menu));
-  function guardaCel() { try { if (daHistoria() && !G.D.MAPS[G.st.world.map].noSave) { G.S.Save.write('auto'); tGuarda = G.time; } } catch (e) { console.warn('salvar', e); } }
-  document.addEventListener('visibilitychange', () => { if (!G.Cel.on) return; if (document.hidden) guardaCel(); G.A.pausa(document.hidden); });
-  addEventListener('pagehide', () => { if (G.Cel.on) guardaCel(); });
+  const daHistoria = () => G.st && !G.st.online && !G.inBattle && G.scene.has(G.SC.explore) && (G.SC.explore.livre() || G.scene.has(G.SC.menu));
+  function guarda() { try { if (!Soc.aberto && ruim < 0.2 && daHistoria() && !G.D.MAPS[G.st.world.map].noSave) { G.S.Save.quieto(); tGuarda = G.time; } } catch (e) { console.warn('salvar', e); } }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) guarda(); else voltou = true; if (G.Cel.on) G.A.pausa(document.hidden); });
+  addEventListener('pagehide', guarda);
 
   // ---------- celular: botão Voltar do aparelho ----------
   // depois de cada toque há uma entrada a mais no histórico: Voltar fecha o que está aberto, e só duas vezes seguidas sai do jogo
@@ -18721,7 +18959,7 @@ LO.draw = function () {
 
   // ---------- boot ----------
   function boot() {
-    G.Font.build();
+    G.Font.build(); G.R.perda.cega = G.R.sumiu(); // letras recém-desenhadas que não aparecem na leitura: este navegador não deixa conferir
     G.Render.init();
     G.Input.init(G.Render.cv);
     G.UI.resize();
@@ -18730,6 +18968,7 @@ LO.draw = function () {
     const b = document.getElementById('boot'); if (b) b.remove();
     G.Render.cv.focus();
     G.scene.replace(G.SC.title);
+    G.pronto = true;
     requestAnimationFrame(frame);
     G.On.procuraPartilha();
     const quente = window.claude && window.claude.hot;
@@ -18744,6 +18983,8 @@ LO.draw = function () {
       heal: () => G.S.Party.restAll(),
       recruit: (id) => G.S.Party.recruit(id),
       fight: (grp) => G.SC.explore.startBattle({ group: grp }),
+      diario: () => diario,
+      socorro, brilho,
     };
   }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', () => { try { boot(); } catch (e) { showErr(e); } });

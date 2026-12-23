@@ -21,14 +21,27 @@ body.nocursor #game{cursor:none}
 #boot{position:fixed;inset:0;display:grid;place-items:center;align-content:center;gap:10px;background:#0f0b14;color:#feae34;font:700 34px/1 Georgia,'Times New Roman',serif;letter-spacing:.18em;text-align:center}
 #boot small{display:block;font:400 14px/1.4 Georgia,serif;letter-spacing:.08em;color:#c0cbdc}
 #err{position:fixed;left:8px;bottom:8px;max-width:70vw;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 Consolas,monospace;color:#ffd0d0;background:rgba(60,8,16,.92);padding:8px 10px;border:1px solid #e43b44;display:none;z-index:9}
+#socorro{position:fixed;inset:0;display:none;box-sizing:border-box;padding:14px;overflow:auto;background:rgba(15,11,20,.96);color:#f4ecd8;font:17px/1.45 system-ui,sans-serif;z-index:8}
+#socorro>div{margin:auto;width:100%;max-width:430px;box-sizing:border-box;padding:20px 20px 12px;background:#211a2c;border:3px solid #8f6c3a}
+#socorro h1{margin:0 0 8px;font:700 25px/1.15 Georgia,'Times New Roman',serif;color:#feae34}
+#socorro p{margin:0 0 14px;overflow-wrap:anywhere}
+#socorro button{display:block;width:100%;min-height:48px;margin:0 0 8px;padding:8px 14px;font:600 17px/1.25 system-ui,sans-serif;color:#f4ecd8;background:#3a2f48;border:2px solid #5d4d72;border-radius:0;cursor:pointer;touch-action:manipulation}
+#socorro button.forte{color:#211a2c;background:#feae34;border-color:#fee761}
+#socorro button:focus-visible{outline:3px solid #fee761;outline-offset:2px}
+#socorro button:disabled{opacity:.45;cursor:default}
+#socorro #soP{margin:6px 0 8px;font-size:14px;color:#c9b896;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+#socorro #soP:empty{display:none}
+@media (max-height:520px) and (min-width:560px){#socorro>div{max-width:700px;padding:14px 16px 6px}#soB{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}}
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0" aria-label="Eldoria — tela do jogo"></canvas>
 <div id="boot">ELDORIA<small>Os Selos do Vazio · carregando…</small></div>
 <div id="err"></div>
+<div id="socorro" role="alertdialog" aria-labelledby="soT" aria-describedby="soD"><div><h1 id="soT"></h1><p id="soD"></p><div id="soB"></div><p id="soP"></p></div></div>
 <script>
 window.addEventListener('error', function (e) {
+  if (window.G && G.pronto) { G.showErr(e.error || e.message); return; }
   var b = document.getElementById('err');
   b.style.display = 'block';
   b.textContent += (e.message || e) + (e.lineno ? ' (linha ' + e.lineno + ')' : '') + '\n';

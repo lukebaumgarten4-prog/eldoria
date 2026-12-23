@@ -18,11 +18,16 @@ G.PAL = PAL;
 
 // Quando a placa de vídeo reinicia (o notebook acorda, o driver se atualiza), o navegador apaga todos os desenhos
 // guardados. Cada módulo registra aqui como esvaziar os seus, e o laço principal refaz tudo no quadro seguinte.
-const perda = { houve: false, limpa: [], avisa: () => { perda.houve = true; } };
-function mkCanvas(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h; c.addEventListener('contextrestored', perda.avisa);
-  const x = c.getContext('2d');
+// O Safari apaga sem avisar: as provas são desenhos que nunca mudam (as letras, o chão do mapa). Se um deles sumiu, refaz tudo.
+const perda = { houve: false, vez: 0, limpa: [], provas: [], cega: false, avisa: () => { perda.houve = true; } };
+const perdeu = (x) => !!(x && x.isContextLost && x.isContextLost());
+// lido: o rascunho que vai ganhar contorno. Ler de volta um desenho feito na placa de vídeo para tudo por dezenas de milésimos, e
+// entrar num mapa novo pede dezenas de leituras; na memória comum a leitura é instantânea
+function mkCanvas(w, h, lido) {
+  const c = document.createElement('canvas'), vez = perda.vez;
+  c.width = w; c.height = h; c.addEventListener('contextrestored', () => { if (vez === perda.vez) perda.avisa(); }); // os que já foram trocados não contam
+  const x = c.getContext('2d', lido ? { willReadFrequently: true } : undefined);
+  if (!x) { perda.avisa(); throw new Error('o navegador ficou sem memória para os desenhos'); } // o quadro seguinte solta os antigos e refaz só o que está na tela
   x.imageSmoothingEnabled = false;
   return { c, x };
 }
@@ -124,5 +129,21 @@ function scaleCanvas(src, k) {
   return o.c;
 }
 const aoPerder = (f) => perda.limpa.push(f);
-function refazDesenhos() { if (!perda.houve) return false; perda.houve = false; for (const f of perda.limpa) f(); return true; }
-Object.assign(G.R, { perda, aoPerder, refazDesenhos, mkCanvas, hexRgb, rgbHex, shade, mix, rgba, px, rect, hline, vline, disc, ellipse, line, pmap, outlineCanvas, flipH, silhouette, scaleCanvas });
+// de trás para a frente: primeiro cada módulo devolve a memória dos seus desenhos, e só no fim as letras são feitas de novo
+function refazDesenhos() {
+  if (!perda.houve) return false;
+  perda.houve = false; perda.vez++; let erro = null;
+  for (const f of perda.limpa.slice().reverse()) try { f(); } catch (e) { erro = e; }
+  if (erro) throw erro;
+  return true;
+}
+function sumiu() {
+  if (perda.cega) return false;
+  for (const prova of perda.provas) {
+    const q = prova(); if (!q) continue;
+    let d; try { d = q[0].getContext('2d').getImageData(q[1], q[2], q[3], q[4]).data; } catch (e) { perda.cega = true; return false; }
+    if (!d.some((v, i) => i % 4 === 3 && v)) return true;
+  }
+  return false;
+}
+Object.assign(G.R, { perda, perdeu, aoPerder, refazDesenhos, sumiu, mkCanvas, hexRgb, rgbHex, shade, mix, rgba, px, rect, hline, vline, disc, ellipse, line, pmap, outlineCanvas, flipH, silhouette, scaleCanvas });

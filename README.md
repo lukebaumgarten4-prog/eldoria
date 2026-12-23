@@ -43,7 +43,7 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 <tr><td><b>Inimigos</b></td><td>63 criaturas, 17 delas chefes</td></tr>
 <tr><td><b>Equipamento</b></td><td>armas, armaduras e acessórios em 5 raridades, com ferreiros para aprimorar</td></tr>
 <tr><td><b>Conversas</b></td><td>escolhas de verdade e testes de atributo no d20</td></tr>
-<tr><td><b>Salvamento</b></td><td>automático, mais 3 espaços para salvar quando quiser</td></tr>
+<tr><td><b>Salvamento</b></td><td>automático, com cópia de reserva, mais 3 espaços para salvar quando quiser</td></tr>
 </table>
 
 <a name="amigos"></a>
@@ -196,7 +196,7 @@ O link é o mesmo. O jogo reconhece o celular ou o tablet sozinho e troca as tel
 
 **Bom saber**
 
-- O jogo salva sozinho quando você troca de aplicativo.
+- O jogo salva sozinho a cada minuto de exploração e quando você troca de aplicativo.
 - Nas opções dá para mudar o tamanho das letras, desligar a vibração e economizar bateria.
 - Para abrir em tela cheia, como um aplicativo, use **Adicionar à tela inicial** no menu do navegador.
 
@@ -227,6 +227,9 @@ Ele mostra o endereço que os outros aparelhos da mesma rede devem abrir, pareci
 
 **Onde fica o meu progresso?**<br>
 No navegador em que você joga. Em outro navegador ou aparelho, o jogo começa do zero: a história que você começou no computador não aparece no celular. Limpar os dados do site apaga os salvamentos.
+
+**A tela ficou preta ou o jogo travou. Perdi tudo?**<br>
+Não. O jogo salva sozinho a cada minuto de exploração e guarda uma cópia de reserva. Quando algo dá errado, ele tenta se consertar. Se não conseguir, abre um painel para você continuar, voltar ao último salvamento ou acordar na última cidade. Se nem o painel aparecer, feche a página, abra de novo e escolha **Continuar**.
 
 **Dá para jogar no celular?**<br>
 Sim, e no tablet também. Veja [No celular](#celular).

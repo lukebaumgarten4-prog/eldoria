@@ -318,7 +318,7 @@ function opcoes({ x, y, w, h }) {
       if (o.direto) { const a = u.visivel(X, Y, cw - 4, 30); if (a) G.Cel.poeDireto(Object.assign(a, { fn: o.direto })); }
     }
     yy += Math.ceil(l.length / cols) * 33 + 5;
-    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho, separado dos salvamentos da história.' : 'O jogo também salva sozinho: ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
+    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho, separado dos salvamentos da história.' : 'O jogo também salva sozinho: a cada minuto, ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
     return yy + 4;
   });
 }

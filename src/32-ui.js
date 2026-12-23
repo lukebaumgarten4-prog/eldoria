@@ -13,7 +13,7 @@ const UI = (() => {
   U.resize = function () { U.k = G.Render.K; U.W = Math.floor(G.Render.W / U.k); U.H = Math.floor(G.Render.H / U.k); };
   U.begin = function () {
     const I = G.Input;
-    U.ctx = G.Render.ctx;
+    U.ctx = G.Render.ctx; U.ctx.globalAlpha = 1; U.atras = false; corte = null; // o quadro anterior pode ter parado no meio
     U.mx = I.mode === 'locked' ? -9 : Math.floor(I.mx / U.k); U.my = I.mode === 'locked' ? -9 : Math.floor(I.my / U.k);
     U.mdown = I.mdown; U.mpress = I.mpress; U.mrel = I.mrel; U.rpress = I.rpress; U.wheel = I.wheel;
     U.tipv = null; U.pointer = false; U.consumed = false; I.direto = null;
@@ -31,7 +31,7 @@ const UI = (() => {
   };
   // ---------- primitivas ----------
   U.rect = (x, y, w, h, col) => { const k = U.k; U.ctx.fillStyle = col; U.ctx.fillRect(Math.round(x * k), Math.round(y * k), Math.round(w * k), Math.round(h * k)); };
-  U.alpha = (a, fn) => { U.ctx.globalAlpha = a; fn(); U.ctx.globalAlpha = 1; };
+  U.alpha = (a, fn) => { U.ctx.globalAlpha = a; try { fn(); } finally { U.ctx.globalAlpha = 1; } };
   U.text = function (s, x, y, col, o) {
     o = o || {};
     const k = U.k * (o.s || 1);

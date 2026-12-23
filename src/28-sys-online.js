@@ -73,12 +73,12 @@ const Online = (() => {
   function write() {
     if (!ativo() || !atual) return false;
     if (G.SC.explore && G.SC.explore.syncWorld && G.scene && G.scene.has(G.SC.explore)) G.SC.explore.syncWorld();
-    ls().lsSet(KEY + atual, JSON.stringify({ v: 1, at: Date.now(), meta: meta(), st: G.st }));
+    ls().grava(KEY + atual, { v: 1, at: Date.now(), meta: meta(), st: G.st });
     return true;
   }
-  function read(slot) { const s = ls().lsGet(KEY + slot); if (!s) return null; try { const d = JSON.parse(s); return d && d.st && d.st.online ? d : null; } catch (e) { return null; } }
+  function read(slot) { const d = ls().abreOuAntes(KEY + slot); return d && d.st.online ? d : null; }
   const list = () => SLOTS.map((k) => ({ slot: k, data: read(k) }));
-  function erase(slot) { ls().lsDel(KEY + slot); if (atual === slot) atual = null; }
+  function erase(slot) { ls().lsDel(KEY + slot); ls().lsDel(KEY + slot + ls().ANTES); if (atual === slot) atual = null; }
   // coloca o personagem do espaço em jogo
   function enter(slot) {
     const d = read(slot); if (!d) return false;

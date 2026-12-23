@@ -10,7 +10,7 @@ const TArt = (() => {
   G.R.aoPerder(() => { for (const k in spr) delete spr[k]; });
   function sprite(key, w, h, fn, outline) {
     if (spr[key]) return spr[key];
-    const { c, x } = mkCanvas(w, h);
+    const { c, x } = mkCanvas(w, h, outline);
     fn(x);
     spr[key] = outline ? outlineCanvas(c, outline) : c;
     return spr[key];

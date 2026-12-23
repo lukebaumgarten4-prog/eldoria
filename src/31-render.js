@@ -14,10 +14,11 @@ const Render = (() => {
     R.resize();
     addEventListener('resize', () => R.resize());
   };
-  R.resize = function () {
+  // novo: joga fora as telas de apoio (os desenhos foram apagados); numa mudança de tamanho elas só mudam de medida
+  R.resize = function (novo) {
     let W, H; const cel = G.Cel.on, est = R.cv.style;
     if (cel) { // celular: desenhado várias vezes menor e ampliado sem borrar pelo navegador
-      if (G.TextField.id) return;
+      if (G.TextField.id && !novo) return;
       const dpr = window.devicePixelRatio || 1, lw = Math.max(200, innerWidth) * dpr, lh = Math.max(200, innerHeight) * dpr, e = G.Cel.escala(lw, lh, dpr);
       W = Math.ceil(lw / e.m); H = Math.ceil(lh / e.m); R.K = e.K / e.m; R.S = e.S / e.m;
       est.width = (W * e.m) / dpr + 'px'; est.height = (H * e.m) / dpr + 'px';
@@ -31,8 +32,11 @@ const Render = (() => {
     }
     R.cv.width = W; R.cv.height = H; R.W = W; R.H = H;
     R.vw = Math.ceil(W / R.S) + 1; R.vh = Math.ceil(H / R.S) + 1;
-    const w = mkCanvas(R.vw, R.vh); R.wc = w.c; R.wx = w.x;
-    const l = mkCanvas(R.vw, R.vh); R.lc = l.c; R.lx = l.x;
+    for (const [c, x] of [['wc', 'wx'], ['lc', 'lx']]) {
+      if (R[c] && !novo) { R[c].width = R.vw; R[c].height = R.vh; R[x].imageSmoothingEnabled = false; continue; }
+      if (R[c] && !G.R.perdeu(R[x])) R[c].width = R[c].height = 1;
+      const n = mkCanvas(R.vw, R.vh); R[c] = n.c; R[x] = n.x;
+    }
     R.ctx.imageSmoothingEnabled = false;
     if (G.UI && G.UI.resize) G.UI.resize();
     R.vis = cel && G.Cel.painel() ? Math.ceil((H - G.Cel.painel() * R.K) / R.S) + 1 : 0; // linhas do mundo que ficam acima do painel de controles
@@ -71,11 +75,13 @@ const Render = (() => {
     if (lights && d.glow) lights.push({ x: X + 8, y: ok === 'torch' ? Y - 6 : Y + 8, r: ok === 'torch' || ok === 'brazier' || ok === 'campfire' ? 46 : ok === 'lamp' ? 40 : 30, c: d.glow });
   }
   const montados = []; // os mapas desenhados por último; os mais antigos devolvem a memória
-  G.R.aoPerder(() => { for (const m of montados) m._layers = null; montados.length = 0; });
+  const devolve = (m) => { const L = m._layers; m._layers = null; if (L) for (const x of [L.x0, L.x1, L.x2]) if (!G.R.perdeu(x)) x.canvas.width = x.canvas.height = 1; };
+  G.R.aoPerder(() => { montados.forEach(devolve); montados.length = 0; });
+  G.R.perda.provas.push(() => { const m = montados[montados.length - 1], c = m && m._layers && m._layers.L0; return c ? [c, c.width >> 1, c.height >> 1, 4, 4] : null; }); // o chão cobre o mapa inteiro
   R.layers = function (m) {
     if (m._layers) return m._layers;
     montados.push(m);
-    while (montados.length > (G.Cel.on ? 3 : 6)) { const v = montados.shift(), L = v._layers; v._layers = null; if (L) for (const c of [L.L0, L.L1, L.L2]) c.width = c.height = 1; }
+    while (montados.length > (G.Cel.on ? 3 : 6)) devolve(montados.shift());
     const W = m.w * 16, H = m.h * 16;
     const L0 = mkCanvas(W, H), L1 = mkCanvas(W, H), L2 = mkCanvas(W, H);
     const anims = [], lights = [];
@@ -202,7 +208,7 @@ const Render = (() => {
   };
   // copia o mundo para a tela na escala inteira
   R.present = function () {
-    const c = R.ctx;
+    const c = R.ctx; R.mostrou = G.time; // o quadro em que o mundo apareceu na tela
     c.imageSmoothingEnabled = false;
     c.drawImage(R.wc, 0, 0, R.vw, R.vh, 0, 0, R.vw * R.S, R.vh * R.S);
   };

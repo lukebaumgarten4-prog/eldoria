@@ -82,6 +82,8 @@ function close() {
 }
 // altura onde começa a conversa (com as opções): os avisos ficam acima disso
 DL.atual = () => (ended || child ? null : cur);
+DL.presa = () => child; // esperando uma luta ou uma loja que não chegou a abrir
+DL.solta = () => DL.resume();
 DL.pula = () => { if (cur && cur.t === 'say') shown = cur.text.length; };
 DL.topo = () => G.UI.H - 78 - (cur && !child && cur.t === 'choice' ? cur.opts.length * 14 + 14 : cur && !child && cur.sp && cur.sp.name ? 8 : 0);
 // celular: caixa do tamanho do texto, tocar em qualquer lugar continua e as respostas são botões

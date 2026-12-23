@@ -614,11 +614,21 @@ function facingInteractable() {
   return l[0] || null;
 }
 // ------------------------------------------------------------ ciclo da cena
+// o último lugar seguro por onde a pessoa passou
+EX.refugio = function () {
+  if (on()) { const s = G.D.MAPS[G.S.Online.HUB].start; return { map: G.S.Online.HUB, x: s[0], y: s[1] }; }
+  const c = W().lastTown; if (c && G.D.MAPS[c.map]) return { map: c.map, x: c.x, y: c.y };
+  const s = G.D.MAPS.pedra_clara.start; return { map: 'pedra_clara', x: s[0], y: s[1] };
+};
+function abreMapa(w) { try { return loadMap(w.map, w.x, w.y, w.dir || 0); } catch (e) { G.showErr(e); return false; } }
 EX.enter = function (arg) {
   arg = arg || {};
   if (!arg.online) G.On.fechaSaguao(); // a história é jogada sem conexão
-  const w = W();
-  loadMap(w.map, w.x, w.y, w.dir);
+  if (!abreMapa(W())) { // o lugar do salvamento não abre: melhor acordar na última cidade do que numa tela preta
+    const r = EX.refugio(); if (!loadMap(r.map, r.x, r.y, 0)) throw new Error('nenhum mapa abriu');
+    G.notify('O lugar onde você estava não abriu. Você voltou para ' + M.name + '.', '#fee761', 'flag');
+  }
+  if (DIRS.every(([a, b]) => blocked(P.x + a, P.y + b, P))) loadMap(M.id, null, null, 0); // num canto sem saída: volta para a entrada
   busy = false; pendingWarp = null; EX.wait = null; hintT = 0;
   G.textVars.ouro = () => fmtGold(G.st.gold);
   if (arg.newGame) runScript('intro', {});
@@ -626,6 +636,12 @@ EX.enter = function (arg) {
 };
 EX.syncWorld = function () { if (!P || !M) return; const w = W(); w.map = M.id; w.x = P.moving ? P.tx : P.x; w.y = P.moving ? P.ty : P.y; w.dir = P.dir; };
 EX.livre = () => !busy && !G.Render.trans;
+// o vigia do laço principal pergunta: não há nada para mostrar? está esperando algo que não existe mais?
+EX.vazio = () => !M || !P;
+EX.andando = () => !!(P && P.moving);
+EX.centro = () => (M && P ? [P.px + 8 - cam.x, P.py + 4 - cam.y] : null); // onde o herói está na tela do mundo
+EX.presa = () => busy;
+EX.solta = () => { busy = false; EX.wait = null; if (M) refresh(); };
 EX.onLockLost = function () { if (on() && G.On.escFala()) return; if (G.scene.top === EX && !busy && !G.Render.trans) openMenu(); };
 function openMenu(tab) { rota = null; G.Cel.quer = null; G.A.sfx('confirm'); busy = true; EX.wait = () => { busy = false; refresh(); EX.rebuildFollowers(); }; G.scene.push(G.SC.menu, { tab }); }
 EX.update = function (dt) {
@@ -793,6 +809,8 @@ function drawBeam(x, bx, by, bd, kind, camv) {
   seg('#fee761', 4); seg('#ffffff', 2);
   x.globalAlpha = 1;
 }
+// um desenho com defeito fica de fora, mas não leva os outros junto
+const comCuidado = (x, f) => { try { f(); } catch (e) { x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; G.showErr(e, true); } };
 function drawWorld(x, camv) {
   const list = [];
   for (const [bx, by, bd, kind] of beams) list.push({ y: by * 16 - 60, f: () => drawBeam(x, bx, by, bd, kind, camv) });
@@ -806,7 +824,7 @@ function drawWorld(x, camv) {
     list.push({ y: o.py - 0.3, f: () => { shadow(x, X, Y, 10); drawChar(x, G.R.Chars.sheet(g.look), o.andando ? 1 + (o.passo % 2) : 0, ROW[o.dir], X, Y); } });
   }
   list.sort((a, b) => a.y - b.y);
-  for (const d of list) d.f();
+  for (const d of list) comCuidado(x, d.f);
   G.Render.drawParts(x, camv);
 }
 EX.draw = function (dt, top) {
@@ -814,6 +832,12 @@ EX.draw = function (dt, top) {
   const R = G.Render;
   if (on()) { if (!top) { t += dt; R.updParts(dt); } mundoVivo(dt); }
   const vh = R.vh; if (R.vis) R.vh = Math.min(vh, R.vis);
+  comCuidado(R.wx, () => paisagem(dt, top));
+  R.present(); R.vh = vh;
+  if (G.Cel.on) hudCel(top); else drawHUD(top);
+};
+function paisagem(dt, top) {
+  const R = G.Render;
   R.drawMap(M, cam, t, drawWorld);
   R.ambient(M.biome, cam, top ? dt : 0, t);
   const dark = M.spec.dark || 0;
@@ -825,9 +849,7 @@ EX.draw = function (dt, top) {
     for (let i = 0; i < beams.length; i += 3) L.push({ x: beams[i][0] * 16 + 8, y: beams[i][1] * 16 + 8, r: 22, c: '#fee761' });
     R.lighting(dark, cam, L, M.spec.tint);
   } else if (M.spec.tint) R.lighting(0, cam, [], M.spec.tint);
-  R.present(); R.vh = vh;
-  if (G.Cel.on) hudCel(top); else drawHUD(top);
-};
+}
 // os máximos de vida e de energia só mudam com nível, item ou efeito: conferir quatro vezes por segundo basta
 let fichas = new Map(), fichasT = 0;
 function fichaCel(c) { if (t - fichasT > 0.25 || t < fichasT) { fichas.clear(); fichasT = t; } let s = fichas.get(c); if (!s) { s = G.S.Char.stats(c); fichas.set(c, s); } return s; }

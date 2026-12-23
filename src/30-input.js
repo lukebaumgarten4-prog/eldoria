@@ -10,7 +10,7 @@ const Input = {
     this.canvas = canvas;
     const block = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace']);
     addEventListener('keydown', (e) => {
-      if (TextField.id) return; // digitando: as teclas são do campo de texto
+      if (TextField.id || G.parado) return; // digitando, ou com o painel de socorro aberto: as teclas são da página
       if (G.Cel.on) G.Cel.volta();
       if (block.has(e.code)) e.preventDefault();
       if (!this.keys[e.code]) {

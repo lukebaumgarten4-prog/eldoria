@@ -43,10 +43,9 @@ function buildBg() {
 }
 // celular: em pé, um botão embaixo do outro; deitado, o título de um lado e os botões do outro
 let cfgAba = 'cfg', temSalvo = false, tSalvo = -9;
+function haSalvo() { if (G.time - tSalvo > 2 || G.time < tSalvo) { tSalvo = G.time; temSalvo = G.S.Save.any(); } return temSalvo; } // ler os salvamentos a cada quadro pesaria à toa
 function tituloCel() {
-  const U = G.UI, K = G.Kit, C = U.C, pe = U.H > U.W, mv = G.On.movimento();
-  if (G.time - tSalvo > 2 || G.time < tSalvo) { tSalvo = G.time; temSalvo = G.S.Save.any(); } // ler os salvamentos a cada quadro pesaria no celular
-  const has = temSalvo;
+  const U = G.UI, K = G.Kit, C = U.C, pe = U.H > U.W, mv = G.On.movimento(), has = haSalvo();
   if (view !== 'main') {
     const q = K.janela('Configurações'); if (q.fecha) { view = 'main'; return; }
     const r = K.faixas(q.x, q.y, q.w, 24, [['cfg', 'Ajustes'], ['como', 'Como jogar']], cfgAba); if (r) cfgAba = r;
@@ -102,7 +101,7 @@ TI.draw = function () {
   const bx = Math.round(U.W / 2 - 80);
   let y = Math.round(U.H * 0.5), livre = true;
   if (view === 'main') {
-    const has = G.S.Save.any();
+    const has = haSalvo();
     if (U.btn(bx, y, 160, 22, 'Novo jogo', { icon: 'star' })) { G.A.unlock(); G.A.music('title'); G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.create)); }
     y += 28;
     if (U.btn(bx, y, 160, 22, 'Continuar', { icon: 'save', dis: !has, tip: has ? 'Carregar um jogo salvo' : 'Nenhum jogo salvo ainda' })) { G.A.unlock(); G.scene.push(G.SC.saveui, { mode: 'load', title: 'Continuar' }); }

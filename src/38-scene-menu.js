@@ -564,7 +564,7 @@ function drawSys(x, y, w, h) {
     B('Controles', 'quest', () => { sysView = 'keys'; confirmQuit = false; });
     u.wrap('O personagem online é salvo sozinho neste navegador, separado dos salvamentos da história.', x + 8, yy + 4, lw - 16, u.C.mute);
   } else {
-  B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave, tip: 'Três espaços de salvamento. O jogo também salva sozinho em momentos importantes.' });
+  B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave, tip: 'Três espaços de salvamento. O jogo também salva sozinho a cada minuto e nos momentos importantes.' });
   B('Carregar jogo', 'book', () => G.scene.push(G.SC.saveui, { mode: 'load' }));
   B('Configurações', 'gear', () => { sysView = 'cfg'; });
   B('Controles', 'quest', () => { sysView = 'keys'; });
@@ -579,7 +579,7 @@ function drawSys(x, y, w, h) {
     return;
   }
   if (confirmQuit) {
-    u.wrap('Voltar ao menu principal? O progresso desde o último salvamento será perdido (o salvamento automático acontece ao entrar em cidades, ao concluir missões e após chefes).', rx + 10, y + 10, rw - 20, u.C.ink);
+    u.wrap('Voltar ao menu principal? O progresso desde o último salvamento será perdido (o jogo salva sozinho a cada minuto de exploração, ao entrar em cidades, ao concluir missões e após chefes).', rx + 10, y + 10, rw - 20, u.C.ink);
     if (u.btn(rx + 10, y + 60, 120, 18, 'Salvar e sair', { icon: 'save', left: 1 })) { G.S.Save.auto(true); G.scene.replace(G.SC.title); }
     if (u.btn(rx + 136, y + 60, 100, 18, 'Sair sem salvar')) G.scene.replace(G.SC.title);
     if (u.btn(rx + 242, y + 60, 70, 18, 'Cancelar')) confirmQuit = false;

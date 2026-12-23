@@ -387,5 +387,39 @@ G.S.Save.write(1);
 G.st.gold = 1;
 ok(G.S.Save.load(1) && G.st.gold === 777 && G.st.party.includes('elina'), 'salvar e carregar mantém ouro e grupo');
 
+section('salvamentos estragados');
+{
+  const S = G.S.Save, K = 'eldoria.save.auto', R = K + S.ANTES, le = (k) => JSON.parse(S.lsGet(k)), limpa = () => { for (const k of [K, R]) S.lsDel(k); }; S.lsDel('eldoria.save.1');
+  const novo = () => { limpa(); G.S.Game.newGame('mago', null, { name: 'Ayla', g: 'f' }); G.S.Party.recruit('elina', true); };
+  // a cópia de reserva: a primeira gravação não tem; depois, a do mapa anterior ou a de mais de 8 minutos
+  novo(); S.write('auto'); ok(S.lsGet(K) && !S.lsGet(R), 'a primeira gravação ainda não tem reserva');
+  G.st.gold = 11; S.write('auto'); ok(le(R).st.gold === 60, 'a segunda guarda a primeira'); G.st.gold = 12; S.write('auto'); ok(le(R).st.gold === 60 && le(K).st.gold === 12, 'gravar logo em seguida não troca a reserva');
+  G.st.world.map = 'campos'; S.write('auto'); ok(le(R).st.gold === 12 && le(R).st.world.map === 'pedra_clara' && le(K).st.world.map === 'campos', 'mudou de mapa: a reserva é o mapa anterior');
+  { const d = le(R); d.at -= 9 * 60e3; S.lsSet(R, JSON.stringify(d)); G.st.gold = 13; S.write('auto'); G.st.gold = 14; S.write('auto'); ok(le(R).st.gold === 12 && le(R).st.world.map === 'campos' && le(K).st.gold === 14, 'passados 8 minutos, a reserva anda'); }
+  // arquivo cortado ao meio, vazio ou de outra coisa: vale a reserva, e o estragado nunca vira reserva
+  const bom = S.lsGet(R), inteiro = S.lsGet(K);
+  for (const [n, v] of [['cortado', inteiro.slice(0, 900)], ['vazio', '{}'], ['nulo', 'null'], ['texto', 'olá'], ['sem herói', JSON.stringify({ v: 1, st: { party: [], inv: [], world: {} } })], ['classe que não existe', inteiro.replace('"cls":"mago"', '"cls":"padeiro"').replace('"cls":"mago"', '"cls":"padeiro"')]]) {
+    S.lsSet(K, v); ok(S.load('auto') && G.st.hero.name === 'Ayla' && G.st.gold === 12, n + ': abre a reserva'); ok(S.any() && S.latest().slot === 'auto', n + ': aparece no título'); S.write('auto'); ok(S.lsGet(R) === bom && S.load('auto') && G.st.gold === 12, n + ': gravar de novo conserta e não estraga a reserva'); S.lsSet(K, inteiro);
+  }
+  ok(S.load('auto', true) && G.st.gold === 12 && S.antes().st.gold === 12, 'a reserva abre quando a pessoa pede');
+  S.lsSet(R, 'x'); S.lsSet(K, 'x'); ok(!S.load('auto') && !S.latest() && !S.any(), 'os dois estragados: o jogo diz que não há salvamento, sem erro');
+  // pedaços que faltam ou que o jogo não conhece
+  const com = (f) => { novo(); G.S.Quest.start('sq_ervas'); S.write('auto'); const d = le(K); f(d.st, d); S.lsSet(K, JSON.stringify(d)); return S.load('auto'); }, usa = () => { for (const c of G.S.Party.all()) { const s = G.S.Char.stats(c); if (!(c.hp >= 0) || !(s.maxHp > 0) || !(c.mp >= 0)) return false; } S.write('auto'); return !!S.read('auto').meta.place; };
+  for (const [n, f, prova] of [
+    ['item desconhecido', (s) => { s.inv.push({ id: 'nada', n: 3 }, null); s.hero.eq.arma = { id: 'nada' }; }, () => G.st.inv.every((i) => i && D.ITEMS[i.id]) && !G.st.hero.eq.arma],
+    ['missão desconhecida', (s) => { s.quests.nada = { stage: 2 }; }, () => !G.st.quests.nada && G.st.quests.sq_ervas], ['companheiro que não existe', (s) => { s.party.push('ninguem'); }, () => G.st.party.join() === 'hero,elina'], ['grupo sem o herói', (s) => { s.party = ['elina']; }, () => G.st.party[0] === 'hero'],
+    ['vida sem número', (s) => { s.hero.hp = null; s.comps.elina.mp = null; }, () => G.st.hero.hp > 0], ['ouro e tempo sem número', (s) => { s.gold = null; s.time = 'x'; }, () => G.st.gold === 0 && G.st.time === 0],
+    ['mundo pela metade', (s) => { s.world = { map: 'campos', x: 5, y: 5 }; delete s.flags; delete s.lore; delete s.rep; delete s.guild; delete s.stats; }, () => G.st.world.visited && G.st.flags && Array.isArray(G.st.lore) && G.st.guild.rank === 0], ['sem resumo', (s, d) => { delete d.meta; }, () => S.read('auto').meta.nome === 'Ayla'],
+  ]) { ok(com(f), n + ': abre'); ok(prova(), n + ': consertado'); ok(usa(), n + ': dá para jogar e gravar de novo'); }
+  // gravação de minuto em minuto: nunca por cima do que outra aba gravou depois
+  novo(); S.write('auto'); { const d = le(K); d.at = Date.now() + 5e3; d.st.gold = 999; S.lsSet(K, JSON.stringify(d)); } ok(S.quieto() === false && le(K).st.gold === 999, 'outra aba gravou depois: esta não passa por cima');
+  S.load('auto'); { const d = le(K); d.at = Date.now() - 5; S.lsSet(K, JSON.stringify(d)); } G.st.gold = 1000; ok(S.quieto() === true && le(K).st.gold === 1000, 'a gravação silenciosa vale para quem está jogando'); limpa();
+}
+// quem chega a um lugar sempre pode dar um passo (o jogo devolve à entrada do mapa quem abre um salvamento preso)
+for (const id of mapIds) {
+  const m = G.S.World.build(D.MAPS[id]), chega = []; if (D.MAPS[id].start) chega.push(D.MAPS[id].start); for (const o of mapIds) for (const e of D.MAPS[o].ents || []) if (e.t === 'warp' && e.to && e.to[0] === id) chega.push([e.to[1], e.to[2]]);
+  for (const [x, y] of chega) if (x != null) ok([[0, 1], [0, -1], [1, 0], [-1, 0]].some(([a, b]) => m.inside(x + a, y + b) && !m.tileSolid(x + a, y + b)), `${id}: quem chega em ${x},${y} fica sem saída`);
+}
+
 console.log(`\n${checks - fails}/${checks} verificações ok` + (fails ? ` — ${fails} FALHA(S)` : ''));
 process.exit(fails ? 1 : 0);

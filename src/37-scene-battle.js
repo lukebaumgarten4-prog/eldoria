@@ -149,6 +149,8 @@ BT.enter = function (arg) {
   G.A.music(enc.music || 'batalha');
   addLog(enc.boss ? 'Um inimigo poderoso!' : 'Inimigos à frente!', '#feae34');
 };
+BT.parada = () => state === 'input'; // a luta espera a escolha da pessoa
+BT.vazio = () => !B && !rede;
 // como cada um aparece na tela no começo (ou quando a cena volta no meio da luta)
 function prepara() {
   for (const u of B.units) { u.dhp = u.hp; u.ghp = u.hp; u.dres = u.res; u.dko = u.ko; u.dbar = null; u.shown = !u.gone; u.fl = 0; u.off = 0; u.alpha = u.ko && u.kind !== 'hero' ? 0 : 1; }

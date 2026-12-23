@@ -293,7 +293,7 @@ const Mon = (() => {
     const key = art + JSON.stringify(palIn) + s + JSON.stringify(v);
     if (cache[key]) return cache[key];
     const pl = plans[art] || plans.slime, P = pal(palIn || {});
-    const { c, x } = mkCanvas(Math.ceil(pl.w * s) + 2, Math.ceil(pl.h * s) + 2);
+    const { c, x } = mkCanvas(Math.ceil(pl.w * s) + 2, Math.ceil(pl.h * s) + 2, 1);
     x.save(); x.translate(1, 1); pl.f(x, P, s, v); x.restore();
     const out = outlineCanvas(c, OUT);
     cache[key] = out;
@@ -331,9 +331,12 @@ const Mon = (() => {
     cache[key] = out;
     return out;
   }
+  // o mesmo desenho virado para a esquerda. É pedido a cada quadro: sem guardar, cada monstro virado criava 60 desenhos por segundo
+  let virados = new WeakMap();
+  function virado(cv) { let o = virados.get(cv); if (!o) { o = flipH(cv); virados.set(cv, o); } return o; }
   const white = {};
-  G.R.aoPerder(() => { for (const k in cache) delete cache[k]; for (const k in white) delete white[k]; });
+  G.R.aoPerder(() => { for (const k in cache) delete cache[k]; for (const k in white) delete white[k]; virados = new WeakMap(); });
   function flash(cv) { const k = cv; if (white[k.__id]) return white[k.__id]; k.__id = k.__id || uid('w'); const w = G.R.silhouette(cv, '#ffffff'); white[k.__id] = w; return w; }
-  return { body, human, get, mini, flash, plans, flipH };
+  return { body, human, get, mini, flash, plans, flipH: virado };
 })();
 G.R.Mon = Mon;

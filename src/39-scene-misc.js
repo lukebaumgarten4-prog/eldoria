@@ -241,13 +241,13 @@ let svMode = 'save', svTitle = '', svConfirm = null, svMsg = '';
 SV.enter = function (arg) { svMode = (arg && arg.mode) || 'save'; svTitle = (arg && arg.title) || (svMode === 'save' ? 'Salvar jogo' : 'Carregar jogo'); svConfirm = null; svMsg = ''; svLista = null; };
 SV.update = function () {};
 function slotLabel(s) { return s === 'auto' ? 'Automático' : 'Espaço ' + s; }
-const grava = (slot) => { G.S.Save.write(slot); svConfirm = null; svMsg = 'Jogo salvo em ' + slotLabel(slot) + '.'; G.A.sfx('save'); G.showSaveIcon(); };
+const grava = (slot) => { G.S.Save.write(slot); svConfirm = null; svLista = null; svMsg = 'Jogo salvo em ' + slotLabel(slot) + '.'; G.A.sfx('save'); G.showSaveIcon(); };
 const carrega = (slot) => { if (G.S.Save.load(slot)) { G.A.sfx('confirm'); G.Render.startTrans('fade', 0.6, () => { G.scene.replace(G.SC.explore); }); } };
 let svLista = null, svT = -9;
-function salvosCel() { // o cartão inteiro é o botão. A lista é relida de tempos em tempos, e não a cada quadro
+function salvos() { if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list(); svT = G.time; } return svLista; } // relidos de tempos em tempos, e não a cada quadro
+function salvosCel() { // o cartão inteiro é o botão
   const u = U(), K = G.Kit, C = u.C, q = K.janela(svTitle); if (q.fecha) { sai(); return; }
-  if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list(); svT = G.time; }
-  const l = svLista.filter((s) => !(svMode === 'save' && s.slot === 'auto')), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
+  const l = salvos().filter((s) => !(svMode === 'save' && s.slot === 'auto')), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
   K.rola('salvos', q.x, q.y, q.w, q.h, (y0) => {
     if (svMode === 'save') y0 += u.wrap('Escolha onde guardar a aventura.', q.x + 3, y0 + 1, q.w - 6, C.ink2) + 5;
     l.forEach(({ slot, data }, i) => {
@@ -264,7 +264,7 @@ function salvosCel() { // o cartão inteiro é o botão. A lista é relida de te
         u.text(u.fit(tm + ' de jogo · ' + dois(D.getDate()) + '/' + dois(D.getMonth() + 1) + ' às ' + dois(D.getHours()) + ':' + dois(D.getMinutes()), w - 52), X + 45, Y + 39, C.mute);
       }
       if (!toca) return; G.A.sfx('click');
-      const feito = () => { grava(slot); svLista = null; G.notify(svMsg, C.good, 'save'); };
+      const feito = () => { grava(slot); G.notify(svMsg, C.good, 'save'); };
       if (svMode !== 'save') carrega(slot); else if (!data) feito();
       else G.folha({ t: 'Gravar por cima?', ic: 'save', linhas: 'O que está salvo em ' + slotLabel(slot) + ' dá lugar ao jogo de agora.', acoes: [{ n: 'Salvar aqui', forte: true, fn: feito }], fechar: 'Cancelar' });
     });
@@ -276,7 +276,7 @@ SV.draw = function () {
   if (U().toque) { salvosCel(); return; }
   const u = U(), f = frame(svTitle, 420, 250);
   let y = f.y + 22;
-  for (const { slot, data } of G.S.Save.list()) {
+  for (const { slot, data } of salvos()) {
     if (svMode === 'save' && slot === 'auto') continue;
     u.panel(f.x + 8, y, f.w - 16, 38, 'inset');
     u.text(slotLabel(slot), f.x + 14, y + 5, u.C.gold);
@@ -319,7 +319,7 @@ GO.draw = function () {
   if (goT < 1) return;
   const cel = u.toque, bw = cel ? Math.min(240, u.W - 16) : 220, bh = cel ? 29 : 20, bx = Math.round(u.W / 2 - bw / 2);
   let y = Math.round(baixa ? u.H - 3 * (bh + 4) - 12 : u.H * 0.5);
-  if (goSalvo === undefined || !cel) goSalvo = G.S.Save.latest();
+  if (goSalvo === undefined) goSalvo = G.S.Save.latest();
   const latest = goSalvo;
   if (u.btn(bx, y, bw, bh, 'Carregar o último salvamento', { dis: !latest, icon: 'save', left: 1 })) { if (G.S.Save.load(latest.slot)) G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.explore)); }
   y += bh + (cel ? 4 : 6);

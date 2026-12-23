@@ -131,7 +131,8 @@ const Audio8 = (() => {
   };
   function sched() {
     const tr = A.track; if (!tr || !A.ctx) return;
-    const T = tr.T, dt = 60 / T.bpm / 4, out = tr.g;
+    const T = tr.T, dt = 60 / T.bpm / 4, out = tr.g, atraso = A.ctx.currentTime - tr.next;
+    if (atraso > 1) { const n = Math.ceil(atraso / dt); tr.step += n; tr.next += n * dt; } // a página ficou parada: segue do ponto certo, sem tocar de uma vez tudo o que passou
     while (tr.next < A.ctx.currentTime + 0.25) {
       const s = tr.step % tr.c.steps, bar = Math.floor(s / 16), b16 = s % 16, ch = T.prog[bar], t = tr.next;
       const n = tr.c.mel[s];

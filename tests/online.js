@@ -246,7 +246,8 @@ function testePersonagem() {
   // do zero
   st = On.create('3', 'mago', null, { name: 'Zé  <b>', look: null, g: 'm' });
   ok(st.hero.name === 'Zé b' && st.hero.lvl === 1, 'criado do zero, apelido limpo: ' + st.hero.name);
-  ok(On.list().filter((s) => s.data).length === 3, 'três espaços ocupados'); On.erase('3'); ok(!On.read('3'), 'apagado');
+  ok(On.list().filter((s) => s.data).length === 3, 'três espaços ocupados'); On.enter('3'); On.write(); On.leave(); ok(S.lsGet(On.KEY + '3' + S.ANTES), 'o herói online também tem reserva'); { const v = S.lsGet(On.KEY + '3'); S.lsSet(On.KEY + '3', v.slice(0, 500)); ok(On.read('3') && On.enter('3') !== false && G.st.online, 'arquivo online cortado: abre a reserva'); On.leave(); }
+  On.erase('3'); ok(!On.read('3') && !S.lsGet(On.KEY + '3' + S.ANTES), 'apagado, com a reserva');
   ok(!On.fromStory('3', '2', 'zero') && !On.read('3'), 'espaço de história vazio não cria nada');
 
   section('o dia online: masmorras, chefes, baús');
