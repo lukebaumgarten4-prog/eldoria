@@ -143,6 +143,8 @@
     etapa(() => G.Cel.quadro(dt));
     G.UI.begin();
     if (top && top.update) top.update(dt);
+    // a mesma aventura seguiu em outro aparelho: pergunta assim que der para parar
+    if (G.S.Conta.outro && !G.Render.trans && !G.Kit.aberta() && !G.TextField.id && (top === G.SC.menu || (top === G.SC.explore && top.livre())) && G.scene.top === top) { guarda(); if (G.S.Conta.outro) G.scene.push(G.SC.outro); }
     if (G.st && G.scene.top !== G.SC.title) G.st.time += dt;
     if (G.time - tGuarda > 60 || G.time < tGuarda) { if (top === G.SC.explore || top === G.SC.menu) guarda(); else if (G.time < tGuarda) tGuarda = G.time; }
   }
@@ -261,8 +263,10 @@
   const daHistoria = () => G.st && !G.st.online && !G.inBattle && G.scene.has(G.SC.explore) && (G.SC.explore.livre() || G.scene.has(G.SC.menu));
   function guarda() { try { if (!Soc.aberto && ruim < 0.2 && daHistoria() && !G.D.MAPS[G.st.world.map].noSave) { G.S.Save.quieto(); tGuarda = G.time; } } catch (e) { console.warn('salvar', e); } }
   G.guarda = (s) => { if (G.time - tGuarda > s) guarda(); }; // ao fechar o menu: itens trocados e pontos gastos não esperam o próximo minuto
-  document.addEventListener('visibilitychange', () => { if (document.hidden) guarda(); else voltou = true; if (G.Cel.on) G.A.pausa(document.hidden); });
-  addEventListener('pagehide', guarda);
+  // ao sair, o que ainda não foi para a conta vai na hora. O personagem online também é gravado: o celular pode fechar a página escondida sem avisar
+  function despede() { guarda(); etapa(() => { if (G.st && G.st.online && !G.inBattle) G.S.Online.write(); G.S.Conta.envia(); }); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) despede(); else voltou = true; if (G.Cel.on) G.A.pausa(document.hidden); });
+  addEventListener('pagehide', despede);
 
   // ---------- o navegador parou de pedir quadros ----------
   // Quando a placa de vídeo reinicia, o Firefox apaga a janela inteira e pode não pedir mais nenhum quadro: tudo fica escuro e parado até
@@ -298,7 +302,7 @@
     if (G.TextField.id) { G.TextField.fim(false); return true; }
     if (G.Kit.aberta()) { G.Kit.fecha(); G.A.sfx('cancel'); return true; }
     if (t === S.title && t.inicio()) return false;
-    if ([S.title, S.menu, S.shop, S.inn, S.guild, S.trainer, S.saveui, S.skin, S.create, S.online].includes(t) || (t === S.explore && t.livre()) || (t === S.battle && t.escolhendo())) G.Input.down.Escape = true;
+    if ([S.title, S.menu, S.shop, S.inn, S.guild, S.trainer, S.saveui, S.skin, S.create, S.online, S.largar, S.conta].includes(t) || (t === S.explore && t.livre()) || (t === S.battle && t.escolhendo())) G.Input.down.Escape = true;
     else G.notify('Aperte Voltar de novo para sair do jogo.', '#c9b896', 'exit');
     return true;
   }
@@ -359,6 +363,7 @@
     G.A.applyVol && G.A.applyVol();
     const b = document.getElementById('boot'); if (b) b.remove();
     G.Render.cv.focus();
+    etapa(() => { G.S.Save.adota(); G.S.Conta.liga(); });
     G.scene.replace(G.SC.title);
     G.pronto = true;
     requestAnimationFrame(frame);

@@ -5,8 +5,7 @@
   "description": "Eldoria — Os Selos do Vazio. RPG 2D em pixel art com visão de cima, 12 classes, árvores de habilidades, party e combate por turnos com d20, mais um mundo online de masmorras. HTML + Canvas + JavaScript puros, sem dependências.",
   "scripts": {
     "build": "node build.js",
-    "test": "node build.js && node tests/run.js && node tests/online.js",
-    "robo": "node tests/robo/historia.js",
+    "test": "node build.js && node tests/run.js && node tests/conta.js && node tests/online.js",
     "start": "node serve.js 8290"
   },
   "engines": { "node": ">=22" }

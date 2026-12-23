@@ -56,8 +56,8 @@ function tituloCel() {
   const cx = pe ? U.W / 2 : Math.round(U.W * 0.29), s = Math.min(5, Math.floor((pe ? U.W - 10 : U.W * 0.54) / U.tw('ELDORIA'))), ty = Math.round(U.H * (pe ? 0.1 : 0.14));
   U.text('ELDORIA', cx, ty, '#feae34', { s, align: 'center', shc: '#3e2731' });
   U.text('Os Selos do Vazio', cx, ty + s * 10 + 3, '#f4ecd8', { s: U.W * (pe ? 1 : 0.54) >= U.tw('Os Selos do Vazio') * 2 + 8 ? 2 : 1, align: 'center' });
-  const bw = pe ? Math.min(U.W - 36, 210) : Math.min(210, Math.floor(U.W * 0.38)), bx = pe ? Math.round((U.W - bw) / 2) : Math.round(U.W * 0.78 - bw / 2), convite = G.On.temPartilha(), n = convite ? 5 : 4, extra = mv ? 11 : 0;
-  const bh = clamp(Math.floor((pe ? U.H * (U.H < 370 ? 0.38 : 0.42) : U.H - 40) / n) - 4, 24, 31), alto = n * (bh + 4) + extra; let y = pe ? Math.round(U.H * 0.34) : Math.round((U.H - alto) / 2);
+  const bw = pe ? Math.min(U.W - 36, 210) : Math.min(210, Math.floor(U.W * 0.38)), bx = pe ? Math.round((U.W - bw) / 2) : Math.round(U.W * 0.78 - bw / 2), convite = G.On.temPartilha(), n = convite ? 6 : 5, extra = mv ? 11 : 0;
+  const bh = pe ? clamp(Math.floor((U.H * (U.H < 370 ? 0.44 : 0.48)) / n) - 4, 24, 31) : clamp(Math.floor((U.H - 10 - extra) / n) - 4, 20, 31), alto = n * (bh + 4) + extra; let y = pe ? Math.round(U.H * 0.34) : Math.round((U.H - alto) / 2);
   if (U.btn(bx, y, bw, bh, 'Novo jogo', { icon: 'star', sel: !has })) { G.A.unlock(); G.A.music('title'); G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.create)); }
   y += bh + 4;
   if (U.btn(bx, y, bw, bh, 'Continuar', { icon: 'save', dis: !has, sel: has })) { G.A.unlock(); G.scene.push(G.SC.saveui, { mode: 'load', title: 'Continuar' }); }
@@ -65,6 +65,9 @@ function tituloCel() {
   if (U.btn(bx, y, bw, bh, 'Jogar online', { icon: 'party' })) { G.A.unlock(); G.scene.replace(G.SC.online); }
   y += bh + 4;
   if (mv) { const w = U.tw(mv.t) + 9, x = Math.round(bx + (bw - w) / 2); U.rect(x, y + 2, 5, 5, mv.c); U.text(mv.t, x + 9, y, C.ink2); y += extra; }
+  if (U.btn(bx, y, bw, bh, 'Conta', { icon: 'key' })) G.Conta.abre();
+  G.Conta.ponto(bx, y, bw, bh);
+  y += bh + 4;
   if (U.btn(bx, y, bw, bh, 'Configurações', { icon: 'gear' })) { G.A.unlock(); view = 'cfg'; }
   y += bh + 4;
   if (convite) G.On.botaoPartilha(bx, y, bw, bh);
@@ -72,7 +75,8 @@ function tituloCel() {
   U.text('versão ' + String(G.BUILD || 'dev').slice(0, 6), pe ? U.W / 2 : 6, U.H - 13, C.mute, { align: pe ? 'center' : 'left' });
 }
 TI.inicio = () => view === 'main';
-TI.enter = function () { view = 'main'; tSalvo = -9; G.A.music('title'); G.inBattle = false; t = 0; G.On.vigia(); };
+TI.enter = function () { view = 'main'; tSalvo = -9; G.A.music('title'); G.inBattle = false; t = 0; G.On.vigia(); G.S.Conta.envia(); };
+G.on('conta', () => { tSalvo = -9; });
 TI.update = function (dt) { t += dt; if (G.Input.p('Escape') && view !== 'main') view = 'main'; };
 TI.draw = function () {
   buildBg();
@@ -118,7 +122,7 @@ TI.draw = function () {
     G.drawSettings(px + 12, y + 14, w - 24);
     if (U.btn(px + w - 60, y - 5, 54, 15, 'Voltar')) view = 'main';
   }
-  if (view === 'main') G.On.botaoPartilha(U.W - 122, 6, 116, 17);
+  if (view === 'main') { G.On.botaoPartilha(U.W - 122, 6, 116, 17); G.Conta.botao(6, 6); }
   if (livre) U.text('Exploração: W A S D · E interagir · F lutar · Esc menu     Batalha: mouse', U.W / 2, U.H - 26, U.C.ink2, { align: 'center' });
   U.text('Um RPG original em pixel art com regras inspiradas em D&D', U.W / 2, U.H - 14, U.C.mute, { align: 'center' });
   if (U.W > 480) U.text('versão ' + String(G.BUILD || 'dev').slice(0, 6), 6, U.H - 14, U.C.mute); // para comparar com quem vai jogar junto

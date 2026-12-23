@@ -49,10 +49,8 @@ const Luta = (() => {
     if (!slotOk(b, s) || !int(o[1], 1, 24) || !int(o[2], 0, 4) || !int(o[3], 0, 5) || !int(o[4], 0, G.D.TIERS.length - 1)) return null;
     const it = { uid: 'r' + s, id, lvl: o[1], rar: I.rar.l[o[2]], plus: o[3], tier: b.tiered ? o[4] : 0, aff: [] };
     for (let i = 5; i + 1 < o.length; i += 2) {
-      const k = int(o[i], 0, I.aff.l.length - 1) && I.aff.l[o[i]], v = o[i + 1], A = k && G.S.Items.AFF[k];
-      if (!A) return null;
-      if (A.onHit) { if (!/^1d[468]$/.test(v)) return null; }
-      else if (typeof v !== 'number' || !(v > 0) || v > (A.v ? A.v(20, () => 1) + 0.001 : 1)) return null;
+      const k = int(o[i], 0, I.aff.l.length - 1) && I.aff.l[o[i]], v = o[i + 1];
+      if (!k || !G.S.Items.valeAfixo(k, v)) return null;
       it.aff.push([k, v]);
     }
     return it;

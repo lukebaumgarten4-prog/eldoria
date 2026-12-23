@@ -237,20 +237,26 @@ TR.draw = function () {
 // ------------------------------------------------------------ SALVAR / CARREGAR
 const SV = { mouse: 'free', overlay: true };
 G.SC.saveui = SV;
-let svMode = 'save', svTitle = '', svConfirm = null, svMsg = '';
-SV.enter = function (arg) { svMode = (arg && arg.mode) || 'save'; svTitle = (arg && arg.title) || (svMode === 'save' ? 'Salvar jogo' : 'Carregar jogo'); svConfirm = null; svMsg = ''; svLista = null; };
+let svMode = 'save', svTitle = '', svConfirm = null, svMsg = '', svPressa = false;
+SV.enter = function (arg) { svMode = (arg && arg.mode) || 'save'; svTitle = (arg && arg.title) || (svMode === 'save' ? 'Salvar jogo' : 'Carregar jogo'); svConfirm = null; svMsg = ''; svLista = null; svPressa = false; G.UI.resetScroll('salvos'); };
 SV.update = function () {};
-function slotLabel(s) { return s === 'auto' ? 'Automático' : 'Espaço ' + s; }
+const slotLabel = (s) => G.S.Save.nome(s);
+G.on('conta', () => { svLista = null; });
 const grava = (slot) => { G.S.Save.write(slot); svConfirm = null; svLista = null; svMsg = 'Jogo salvo em ' + slotLabel(slot) + '.'; G.A.sfx('save'); G.showSaveIcon(); };
 const carrega = (slot) => { if (G.S.Save.load(slot)) { G.A.sfx('confirm'); G.Render.startTrans('fade', 0.6, () => { G.scene.replace(G.SC.explore); }); } };
 let svLista = null, svT = -9;
-function salvos() { if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list(); svT = G.time; } return svLista; } // relidos de tempos em tempos, e não a cada quadro
+// relidos de tempos em tempos, e não a cada quadro. Os Guardados vêm depois dos espaços, e só na hora de carregar
+function salvos() { if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list().filter((s) => !(svMode === 'save' && s.slot === 'auto')).concat(svMode === 'save' ? [] : G.S.Save.guardados()); for (const s of svLista) s.de = s.data ? G.S.Conta.origem(s.slot) : ''; svT = G.time; } return svLista; }
+const eGuardado = (s) => s.slot[0] === 'g', GUARDADOS = 'Aventuras que deram lugar a outra. Continuar uma delas não apaga nenhuma.';
+const apagaG = (slot) => { G.S.Save.apaga(slot); svConfirm = null; svLista = null; G.A.sfx('cancel'); };
+const volta = () => { G.A.sfx('cancel'); G.scene.pop(); };
 function salvosCel() { // o cartão inteiro é o botão
   const u = U(), K = G.Kit, C = u.C, q = K.janela(svTitle); if (q.fecha) { sai(); return; }
-  const l = salvos().filter((s) => !(svMode === 'save' && s.slot === 'auto')), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
+  const tudo = salvos(), l = tudo.filter((s) => !eGuardado(s)), gs = tudo.filter(eGuardado), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
   K.rola('salvos', q.x, q.y, q.w, q.h, (y0) => {
     if (svMode === 'save') y0 += u.wrap('Escolha onde guardar a aventura.', q.x + 3, y0 + 1, q.w - 6, C.ink2) + 5;
-    l.forEach(({ slot, data }, i) => {
+    else { const a = G.Conta.linha(q.x + 4, y0 + 2, q.w - 8); if (a) y0 += a + 6; }
+    const cartao = ({ slot, data, de }, i) => {
       const X = q.x + (i % cols) * cw, Y = y0 + Math.floor(i / cols) * 56, w = cw - 4, m = data && data.meta, vivo = svMode === 'save' || !!data;
       const toca = vivo && u.click(X, Y, w, 53), a = vivo && u.hover(X, Y, w, 53) && u.mdown;
       u.rect(X, Y, w, 53, vivo ? '#8f6c3a' : '#3a2f48'); u.rect(X + 1, Y + 1, w - 2, 51, a ? C.btnH : vivo ? '#2b2238' : '#1a1423');
@@ -260,35 +266,46 @@ function salvosCel() { // o cartão inteiro é o botão
         const cls = G.S.Char.nameOf(m.cls, m.g), nome = m.nome && m.nome !== cls ? m.nome : cls, tm = Math.floor(m.time / 3600) + 'h' + String(Math.floor((m.time % 3600) / 60)).padStart(2, '0'), D = new Date(data.at), dois = (n) => String(n).padStart(2, '0');
         u.clip(X + 5, Y + 5, 34, 43, () => u.img(G.R.Chars.one(m.look ? G.S.Look.clean(m.look, m.cls) : G.LOOKS[m.cls] || G.LOOKS.guerreiro), 0, 0, 16, 24, X + 6, Y + 6, 2));
         u.text(slotLabel(slot), X + w - 6, Y + 5, C.gold, { align: 'right' }); u.text(u.fit(nome, w - 58 - u.tw(slotLabel(slot))), X + 45, Y + 5, C.ink);
-        u.text(u.fit((nome !== cls ? cls + ', ' : '') + 'nível ' + m.lvl, w - 52), X + 45, Y + 17, C.ink2); u.text(u.fit(m.place || '', w - 52), X + 45, Y + 28, C.ink2);
+        u.text(u.fit((nome !== cls ? cls + ', ' : '') + 'nível ' + m.lvl, w - 52), X + 45, Y + 17, C.ink2); u.text(u.fit((m.place || '') + (de ? ' · ' + de : ''), w - 52), X + 45, Y + 28, C.ink2);
         u.text(u.fit(tm + ' de jogo · ' + dois(D.getDate()) + '/' + dois(D.getMonth() + 1) + ' às ' + dois(D.getHours()) + ':' + dois(D.getMinutes()), w - 52), X + 45, Y + 39, C.mute);
       }
       if (!toca) return; G.A.sfx('click');
       const feito = () => { grava(slot); G.notify(svMsg, C.good, 'save'); };
-      if (svMode !== 'save') carrega(slot); else if (!data) feito();
+      if (slot[0] === 'g') G.folha({ t: (m.nome || 'Aventura') + ', nível ' + m.lvl, ic: 'save', linhas: 'Continuar esta aventura? A que está no automático vem para os Guardados, se ainda não estiver em outro espaço.', acoes: [{ n: 'Continuar', ic: 'up', forte: true, fn: () => carrega(slot) }, { n: 'Apagar', col: '#4a1f2a', fn: () => G.folha({ t: 'Apagar esta aventura?', ic: 'skull', linhas: G.S.Conta.tem ? 'Ela some para sempre, aqui e nos outros aparelhos da conta.' : 'Ela some para sempre deste aparelho.', acoes: [{ n: 'Apagar para sempre', col: '#7a1f2a', fn: () => apagaG(slot) }], fechar: 'Manter' }) }] });
+      else if (svMode !== 'save') carrega(slot); else if (!data) feito();
       else G.folha({ t: 'Gravar por cima?', ic: 'save', linhas: 'O que está salvo em ' + slotLabel(slot) + ' dá lugar ao jogo de agora.', acoes: [{ n: 'Salvar aqui', forte: true, fn: feito }], fechar: 'Cancelar' });
-    });
-    return y0 + Math.ceil(l.length / cols) * 56;
+    };
+    l.forEach(cartao); y0 += Math.ceil(l.length / cols) * 56; if (!gs.length) return y0;
+    y0 = K.secao('Guardados', q.x, y0 + 2, q.w - 4); y0 += u.wrap(GUARDADOS, q.x + 4, y0, q.w - 12, C.mute) + 4;
+    gs.forEach(cartao); return y0 + Math.ceil(gs.length / cols) * 56;
   });
 }
 SV.janela = SV.quieta = true;
 SV.draw = function () {
+  if (svMode === 'load' && !svPressa && G.S.Conta.espera()) { if (G.Conta.esperando(svTitle, volta)) svPressa = true; return; }
   if (U().toque) { salvosCel(); return; }
-  const u = U(), f = frame(svTitle, 420, 250);
-  let y = f.y + 22;
-  for (const { slot, data } of salvos()) {
-    if (svMode === 'save' && slot === 'auto') continue;
-    u.panel(f.x + 8, y, f.w - 16, 38, 'inset');
+  const u = U(), f = frame(svTitle, 420, 250), l = salvos(), ng = l.filter(eGuardado).length;
+  // sem guardados, tudo cabe na janela; com eles, a lista rola
+  const total = l.length * 42 + (ng ? 27 : 0) - 4, h = f.h - 50, off = ng ? u.scroll('salvos', f.x + 6, f.y + 21, f.w - 10, h, total) : 0;
+  let y = f.y + 22 - off;
+  const linhas = () => { for (const { slot, data, de } of l) {
+    if (slot[0] === 'g' && l.find(eGuardado).slot === slot) { u.text('Guardados', f.x + 12, y + 3, u.C.gold); u.text(u.fit(GUARDADOS, f.w - 40), f.x + 12, y + 14, u.C.mute); y += 27; }
+    if (ng && (y > f.y + 21 + h || y < f.y - 20)) { y += 42; continue; }
+    u.panel(f.x + 8, y, f.w - (ng ? 21 : 16), 38, 'inset');
     u.text(slotLabel(slot), f.x + 14, y + 5, u.C.gold);
     if (data) {
       const m = data.meta, cls = G.S.Char.nameOf(m.cls, m.g), nome = m.nome && m.nome !== cls ? m.nome + ', ' + cls : cls;
       u.img(G.R.Chars.one(m.look ? G.S.Look.clean(m.look, m.cls) : G.LOOKS[m.cls] || G.LOOKS.guerreiro), 0, 0, 16, 24, f.x + 70, y + 7, 1);
       u.text(u.fit(nome + ' · Nível ' + m.lvl + ' · ' + m.place, f.w - 190), f.x + 90, y + 5, u.C.ink);
       const tm = Math.floor(m.time / 3600) + 'h' + String(Math.floor((m.time % 3600) / 60)).padStart(2, '0');
-      u.text(u.fit(tm + ' · ' + new Date(data.at).toLocaleString('pt-BR') + (m.quest ? ' · ' + m.quest : ''), f.w - 190), f.x + 90, y + 17, u.C.mute);
+      u.text(u.fit(tm + ' · ' + new Date(data.at).toLocaleString('pt-BR') + (de ? ' · ' + de : '') + (m.quest ? ' · ' + m.quest : ''), f.w - 190), f.x + 90, y + 17, u.C.mute);
     } else u.text('— vazio —', f.x + 90, y + 11, u.C.mute);
-    const bx = f.x + f.w - 96;
-    if (svMode === 'save') {
+    const bx = f.x + f.w - (ng ? 100 : 96);
+    if (slot[0] === 'g') {
+      const conf = svConfirm === slot;
+      if (u.btn(bx, y + 3, 82, 15, conf ? 'Manter' : 'Carregar')) { if (conf) svConfirm = null; else carrega(slot); }
+      if (u.btn(bx, y + 20, 82, 15, conf ? 'Apagar mesmo' : 'Apagar', { sel: conf, tip: conf ? (G.S.Conta.tem ? 'Some para sempre, aqui e nos outros aparelhos da conta' : 'Some para sempre deste aparelho') : null })) { if (conf) apagaG(slot); else svConfirm = slot; }
+    } else if (svMode === 'save') {
       const conf = svConfirm === slot;
       if (u.btn(bx, y + 10, 82, 18, conf ? 'Confirmar?' : 'Salvar', { sel: conf })) {
         if (data && !conf) svConfirm = slot;
@@ -298,9 +315,10 @@ SV.draw = function () {
       if (u.btn(bx, y + 10, 82, 18, 'Carregar')) carrega(slot);
     }
     y += 42;
-  }
-  if (svMsg) u.text(svMsg, f.x + 12, f.y + f.h - 19, u.C.good);
-  if (closeBtn(f, 'Voltar')) { G.A.sfx('cancel'); G.scene.pop(); }
+  } };
+  if (ng) u.clip(f.x + 6, f.y + 21, f.w - 10, h, linhas); else linhas();
+  if (svMsg) u.text(svMsg, f.x + 12, f.y + f.h - 19, u.C.good); else if (svMode === 'load') G.Conta.linha(f.x + 12, f.y + f.h - 19, f.w - 90);
+  if (closeBtn(f, 'Voltar')) volta();
 };
 // ------------------------------------------------------------ DERROTA
 const GO = { mouse: 'free' };

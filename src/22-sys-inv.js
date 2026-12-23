@@ -35,6 +35,12 @@ const Items = (() => {
     hit_radiante: { s: 'da Luz', slots: ['arma'], onHit: 'radiante', min: 1, t: (v) => '+' + v + ' radiante' },
     hit_necro: { s: 'das Sombras', slots: ['arma'], onHit: 'necrotico', min: 1, t: (v) => '+' + v + ' necrótico' },
   };
+  // um afixo que chegou de outro computador: existe no jogo e tem um valor possível?
+  function valeAfixo(k, v) {
+    const A = typeof k === 'string' && Object.prototype.hasOwnProperty.call(AFF, k) ? AFF[k] : null; if (!A) return false;
+    if (A.onHit) return typeof v === 'string' && /^1d[468]$/.test(v);
+    return typeof v === 'number' && v > 0 && v <= (A.v ? A.v(20, () => 1) + 0.001 : 1);
+  }
   const RIX = (r) => G.D.RARITY[r].ix;
   function base(it) { return typeof it === 'string' ? IT()[it] : IT()[it.id]; }
   function tierFor(lvl) { let t = 0; G.D.TIERS.forEach((T, i) => { if (lvl >= T.lvl) t = i; }); return t; }
@@ -198,7 +204,7 @@ const Items = (() => {
     it.plus = (it.plus || 0) + 1;
     return true;
   }
-  return { AFF, base, make, gen, mods, armorCA, plusOf, tierAtk, name, color, lvlReq, price, sellPrice, tipLines, upgradeCost, canUpgrade, upgrade, tierFor, rollAffixes };
+  return { AFF, valeAfixo, base, make, gen, mods, armorCA, plusOf, tierAtk, name, color, lvlReq, price, sellPrice, tipLines, upgradeCost, canUpgrade, upgrade, tierFor, rollAffixes };
 })();
 G.S.Items = Items;
 

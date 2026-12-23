@@ -1,6 +1,7 @@
 // =====================================================================
 //  ELDORIA · modo online — personagens próprios e regras do mundo comum
-//  Os heróis online moram em 3 espaços só deles (eldoria.online.1..3).
+//  Os heróis online moram em 3 espaços só deles (eldoria.online.1..3). Do 4 em
+//  diante são os que vieram de outro aparelho pela conta, sem espaço livre.
 //  Um herói da história pode servir de modelo na criação; depois disso
 //  os dois não têm mais ligação: níveis, itens e ouro são separados, e
 //  nada feito aqui grava nos saves da história (nem o contrário).
@@ -21,7 +22,7 @@ const Online = (() => {
   function nasce(hero) {
     const st = G.S.Game.blank(hero);
     st.online = 1; st.gold = 80;
-    st.on = { dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {} };
+    st.on = { dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {}, chao: {} };
     const sp = G.D.MAPS[HUB].start;
     Object.assign(st.world, { map: HUB, x: sp[0], y: sp[1], dir: sp[2] || 0 });
     G.st = st;
@@ -35,7 +36,7 @@ const Online = (() => {
   function create(slot, cls, attrs, o) {
     G.RNG.seed((Date.now() ^ 0x5bd1e995) >>> 0);
     nasce(G.S.Game.newHero(cls, attrs, o));
-    kit(cls);
+    kit(cls); ls().abreTrecho();
     atual = slot; write();
     return G.st;
   }
@@ -61,7 +62,7 @@ const Online = (() => {
       nasce(n);
       kit(h.cls);
     }
-    atual = slot; write();
+    ls().abreTrecho(); atual = slot; write();
     return G.st;
   }
 
@@ -73,23 +74,33 @@ const Online = (() => {
   function write() {
     if (!ativo() || !atual) return false;
     if (G.SC.explore && G.SC.explore.syncWorld && G.scene && G.scene.has(G.SC.explore)) G.SC.explore.syncWorld();
+    ls().anota();
     ls().grava(KEY + atual, { v: 1, at: Date.now(), meta: meta(), st: G.st });
     return true;
   }
   function read(slot) { const d = ls().abreOuAntes(KEY + slot); return d && d.st.online ? d : null; }
-  const list = () => SLOTS.map((k) => ({ slot: k, data: read(k) }));
+  const espacos = () => SLOTS.concat(['4', '5', '6', '7', '8', '9'].filter((k) => ls().lsGet(KEY + k)));
+  const list = () => espacos().map((k) => ({ slot: k, data: read(k) })).filter((s) => s.data || SLOTS.includes(s.slot));
   function erase(slot) { ls().lsDel(KEY + slot); ls().lsDel(KEY + slot + ls().ANTES); if (atual === slot) atual = null; }
   // coloca o personagem do espaço em jogo
   function enter(slot) {
     const d = read(slot); if (!d) return false;
     G.st = d.st; atual = slot;
-    ls().migrate(G.st);
-    G.st.on = Object.assign({ dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {} }, G.st.on);
+    ls().migrate(G.st); ls().abreTrecho();
+    G.st.on = Object.assign({ dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {}, chao: {} }, G.st.on);
+    const tinha = Object.keys(G.st.on.chao || {}).length; G.S.Chao.devolve();
     G.st.party = ['hero']; G.st.comps = {};
     if (G.st.hero.ko || !(G.st.hero.hp > 0)) G.S.Char.full(G.st.hero);
     virada();
     if (!G.D.MAPS[G.st.world.map]) aoBastiao();
+    if (tinha) write();
+    if (ls().aoAbrir) ls().aoAbrir();
     return true;
+  }
+  // alguém confirmou que levou uma coisa que este personagem deixou no chão pouco antes de sair do mundo
+  function levaram(slot, id) {
+    const d = read(slot), L = d && d.st.on && d.st.on.chao; if (!L || !L[id] || slot === atual) return;
+    delete L[id]; ls().grava(KEY + slot, d);
   }
   function leave(semGravar) { if (!semGravar) write(); atual = null; G.st = null; }
 
@@ -156,6 +167,6 @@ const Online = (() => {
     c[id] = h;
     return G.S.Items.gen(Math.min(20, lvl), { rarity: G.RNG.chance(lvl >= 10 ? 0.4 : 0.2) ? 'epico' : 'raro', boost: 2, cls: G.st.hero.cls });
   }
-  return { morto, marcaMorto, venceu, chegou, escolheFenda, KEY, SLOTS, HUB, ativo, create, fromStory, write, read, list, erase, enter, leave, virada, aoBastiao, derrota, xpJusto, chefeCaiu, dia, diaDe, resta, get slot() { return atual; } };
+  return { morto, marcaMorto, venceu, chegou, escolheFenda, KEY, SLOTS, HUB, ativo, create, fromStory, write, read, list, erase, enter, leave, levaram, virada, aoBastiao, derrota, xpJusto, chefeCaiu, dia, diaDe, resta, get slot() { return atual; } };
 })();
 G.S.Online = Online;

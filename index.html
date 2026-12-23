@@ -55,7 +55,7 @@ window.addEventListener('error', function (e) {
 //  Este arquivo não toca no DOM: é carregado também pelos testes em Node.
 // =====================================================================
 const G = (globalThis.G = globalThis.G || {});
-G.VERSION = '1.0.0'; G.BUILD = '7b5c3bc9';
+G.VERSION = '1.0.0'; G.BUILD = '20ef996b';
 G.D = G.D || {};   // dados (classes, habilidades, itens, inimigos, mapas, diálogos)
 G.S = G.S || {};   // sistemas (personagem, árvore, inventário, party, missões, combate, mundo, salvamento)
 G.R = G.R || {};   // arte e renderização
@@ -9040,6 +9040,12 @@ const Items = (() => {
     hit_radiante: { s: 'da Luz', slots: ['arma'], onHit: 'radiante', min: 1, t: (v) => '+' + v + ' radiante' },
     hit_necro: { s: 'das Sombras', slots: ['arma'], onHit: 'necrotico', min: 1, t: (v) => '+' + v + ' necrótico' },
   };
+  // um afixo que chegou de outro computador: existe no jogo e tem um valor possível?
+  function valeAfixo(k, v) {
+    const A = typeof k === 'string' && Object.prototype.hasOwnProperty.call(AFF, k) ? AFF[k] : null; if (!A) return false;
+    if (A.onHit) return typeof v === 'string' && /^1d[468]$/.test(v);
+    return typeof v === 'number' && v > 0 && v <= (A.v ? A.v(20, () => 1) + 0.001 : 1);
+  }
   const RIX = (r) => G.D.RARITY[r].ix;
   function base(it) { return typeof it === 'string' ? IT()[it] : IT()[it.id]; }
   function tierFor(lvl) { let t = 0; G.D.TIERS.forEach((T, i) => { if (lvl >= T.lvl) t = i; }); return t; }
@@ -9203,7 +9209,7 @@ const Items = (() => {
     it.plus = (it.plus || 0) + 1;
     return true;
   }
-  return { AFF, base, make, gen, mods, armorCA, plusOf, tierAtk, name, color, lvlReq, price, sellPrice, tipLines, upgradeCost, canUpgrade, upgrade, tierFor, rollAffixes };
+  return { AFF, valeAfixo, base, make, gen, mods, armorCA, plusOf, tierAtk, name, color, lvlReq, price, sellPrice, tipLines, upgradeCost, canUpgrade, upgrade, tierFor, rollAffixes };
 })();
 G.S.Items = Items;
 
@@ -11004,9 +11010,13 @@ const Net = (() => {
     sair() {
       if (!this.vivo) return;
       this.vivo = false;
-      if (N.ponte) {
-        if (!N.ponte.sala && N.ponte.ligado()) N.ponte.publicar(this.nome, JSON.stringify({ i: N.me, f: 1, s: ++this.s }));
-        N.ponte.largar(this.nome, this);
+      const P = N.ponte;
+      if (P) {
+        if (!P.sala && P.ligado()) {
+          if (this.sujo.size && this.sessao === P.sessao) { const d = {}; for (const k of this.sujo) d[k] = this.meu[k]; P.publicar(this.nome, JSON.stringify({ i: N.me, s: ++this.s, d })); } // o que mudou no último instante
+          P.publicar(this.nome, JSON.stringify({ i: N.me, f: 1, s: ++this.s }));
+        }
+        P.largar(this.nome, this);
       }
       N.canais.delete(this.nome);
     }
@@ -11578,10 +11588,8 @@ const Luta = (() => {
     if (!slotOk(b, s) || !int(o[1], 1, 24) || !int(o[2], 0, 4) || !int(o[3], 0, 5) || !int(o[4], 0, G.D.TIERS.length - 1)) return null;
     const it = { uid: 'r' + s, id, lvl: o[1], rar: I.rar.l[o[2]], plus: o[3], tier: b.tiered ? o[4] : 0, aff: [] };
     for (let i = 5; i + 1 < o.length; i += 2) {
-      const k = int(o[i], 0, I.aff.l.length - 1) && I.aff.l[o[i]], v = o[i + 1], A = k && G.S.Items.AFF[k];
-      if (!A) return null;
-      if (A.onHit) { if (!/^1d[468]$/.test(v)) return null; }
-      else if (typeof v !== 'number' || !(v > 0) || v > (A.v ? A.v(20, () => 1) + 0.001 : 1)) return null;
+      const k = int(o[i], 0, I.aff.l.length - 1) && I.aff.l[o[i]], v = o[i + 1];
+      if (!k || !G.S.Items.valeAfixo(k, v)) return null;
       it.aff.push([k, v]);
     }
     return it;
@@ -11882,15 +11890,16 @@ G.S.Luta = Luta;
 // =====================================================================
 //  ELDORIA · mundo vivo — quem está online, onde está e o que faz
 //  (sem desenho). Usa três tipos de canal do 27-sys-net.js:
-//   · 'mundo'      quem está jogando, grupo, convites e conversa
+//   · 'mundo'      quem está jogando, grupo, convites, conversa e o que
+//                  cada um largou no chão (Chao, no fim deste arquivo)
 //   · 'm.<mapa>'   posições, monstros vencidos, alavancas e lutas do mapa
 //   · 'l.<luta>'   uma batalha em grupo (28-sys-luta.js)
 //  Tudo o que vem dos outros é conferido campo por campo antes de usar.
 //  Avisa a tela por eventos: on:entrou, on:saiu, on:fala, on:convite,
-//  on:grupo, on:alavanca.
+//  on:grupo, on:alavanca, on:largou, on:pegou, on:peguei, on:perdi.
 // =====================================================================
 const Mundo = (() => {
-  const N = () => G.S.Net;
+  const N = () => G.S.Net, Ch = () => G.S.Chao;
   const VEL = 5.4;                       // casas por segundo de quem anda (igual ao herói)
   const PASSO = 450;                     // ms de cada passo dos monstros
   const GRUPO = 4, PERTO = 12, CONVITE = 45000;
@@ -11938,7 +11947,7 @@ const Mundo = (() => {
     if (M.luta && M.luta.P) M.luta.P.canal.sair();
     for (const p of M.velhas) p.canal.sair();
     N().desligar();
-    zera();
+    zera(); Ch().zera();
   }
   // volta ao saguão: continua escutando, mas o personagem some do mundo
   function parar() {
@@ -11948,7 +11957,7 @@ const Mundo = (() => {
     const o = {}, fica = { on: true, mundo: M.mundo, gente: M.gente, visto: M.visto, mudos: M.mudos, velhas: M.velhas };
     for (const k in M.mundo.meu) o[k] = null;
     zera(); Object.assign(M, fica);
-    M.mundo.set(o);
+    M.mundo.set(Object.assign(o, Ch().para())); // o que foi dado ou pego agora há pouco fica à vista até o outro lado confirmar
   }
   // o que os outros sabem de mim
   function perfil() {
@@ -11980,15 +11989,16 @@ const Mundo = (() => {
   const seqs = (w) => (Array.isArray(w) ? w.slice(0, FALAS).filter((f) => Array.isArray(f) && int(f[0], 1, 1e9) && typeof f[1] === 'string') : []);
   function aoMundo(ev, q, ks) {
     const antes = M.gente.get(q.id);
-    if (ev === 'saiu') { M.gente.delete(q.id); M.convites.delete(q.id); if (antes && M.jogando) G.emit('on:saiu', antes); return; }
+    if (ev === 'saiu') { M.gente.delete(q.id); M.convites.delete(q.id); Ch().saiu(q.id); if (antes && M.jogando) G.emit('on:saiu', antes); return; }
     const g = lePessoa(q, antes, ks);
-    if (!g) { if (antes) { M.gente.delete(q.id); G.emit('on:saiu', antes); } return; } // está no saguão, ainda sem personagem
+    if (!g) { if (antes) { M.gente.delete(q.id); G.emit('on:saiu', antes); } Ch().ouve(q, null, ks); return; } // está no saguão, ainda sem personagem
     M.gente.set(q.id, g);
     if (!M.visto.has(q.id)) M.visto.set(q.id, seqs(q.e.w).reduce((a, f) => Math.max(a, f[0]), 0)); // o que foi dito antes de eu chegar não aparece
     if (!antes && M.jogando) G.emit('on:entrou', g);
     if (ks.includes('w')) lerFalas(q, g);
     if (ks.includes('t') && ev === 'mudou') relogio(q, g);
     if (ks.includes('iv')) lerConvite(q, g);
+    Ch().ouve(q, g, ks, !antes);
   }
   // relógio comum: vale o de quem está há mais tempo no mundo
   function relogio(q, g) {
@@ -12292,6 +12302,7 @@ const Mundo = (() => {
     if (!M.on) return;
     N().tick();
     M.velhas = M.velhas.filter((p) => p.tick());
+    Ch().tick();
     if (!M.jogando || !G.st) return;
     if (M.luta && M.luta.P) { M.luta.P.tick(); marcaLuta(); }
     const a = agora();
@@ -12307,10 +12318,298 @@ const Mundo = (() => {
 })();
 G.S.Mundo = Mundo;
 
+// =====================================================================
+//  ELDORIA · coisas no chão — um jogador larga, outro pega (só no online)
+//  Quem largou é o único que decide quem leva, então duas pessoas nunca
+//  ficam com a mesma coisa. No canal 'mundo':
+//   · ch  o que eu larguei     { coisa: [mapa, x, y, conteúdo, grupo] }
+//   · pg  o que eu quero pegar { coisa: senha }, e -senha quando já peguei
+//   · dd  a quem eu dei        { coisa: [pessoa, senha] }
+//  O pedido vai, o dono responde, a coisa entra na bolsa de quem pediu, o
+//  "já peguei" volta e só então ela sai do mundo. O que foi largado mora no
+//  salvamento de quem largou (st.on.chao) até alguém confirmar que levou:
+//  se ninguém pega, ou se a conexão ou o jogo cai, volta para a bolsa dele.
+// =====================================================================
+const Chao = (() => {
+  const Mu = () => G.S.Mundo, N = () => G.S.Net, W = () => Mu().M;
+  const MAX = 12, ESPACO = 1100; // coisas de cada pessoa no chão, e quanto elas podem ocupar (a sala do Claude aceita 4 KB por pessoa)
+  const MAX_N = 9999, MAX_OURO = 99999;
+  const RESPOSTA = 7000, REPETE = 2000; // quanto espero o dono responder, e de quanto em quanto tempo peço de novo
+  const RECIBO = 3e5;      // o "já peguei" fica à vista até o dono sumir com a coisa, ou por este tempo
+  const COISA = /^[a-z0-9]{7}$/, MAPA = /^on_[a-z0-9_]{2,40}$/, GRUPO = /^[a-z0-9]{4,12}$/;
+  const VESTE = ['arma', 'escudo', 'armadura', 'capacete', 'botas', 'acess'];
+  const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+  const tem = (o, k) => (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  const agora = () => N().cfg.agora();
+  const meu = () => (G.st && G.st.on && G.st.on.chao) || {};
+
+  let deles = new Map();   // pessoa -> Map(coisa -> o que é e onde está)
+  let pedindo = new Map(); // coisa -> { dono, n (senha), t, d }
+  let recibos = new Map(); // coisa -> { dono, n, t }
+  let dei = new Map();     // coisa minha -> { pid, n, antes: Map(pessoa -> senha), sem: desde quando o pedido sumiu }
+  let soltas = new Map();  // coisa que dei e saí do mundo antes do "já peguei" -> { pid, n, ch, t, slot }
+  let ritmo = new Map(), avisei = new Set(), vez = 0, foto = null, voltou = 0;
+  function zera() { deles = new Map(); recibos = new Map(); soltas = new Map(); ritmo = new Map(); avisei = new Set(); para(); }
+  // volto ao saguão: paro de pedir, mas quem me deu algo ainda precisa ver o "já peguei", e quem eu escolhi, a resposta
+  function para() { pedindo = new Map(); dei = new Map(); vez++; return Object.assign({ pg: pedidos() }, estado({})); }
+
+  // ------------------------------------------------------------ o que cabe num recado
+  const base = (it) => G.S.Items.base(it);
+  const podeLargar = (it) => { const b = base(it); return !!b && (b.stack ? b.slot === 'cons' || b.slot === 'mat' : VESTE.includes(b.slot)); };
+  // ouro [0, n] · pilha [item, n] · peça [item, nível, raridade, forja, camada, afixo, valor, ...]
+  function fecha(d) {
+    if (d.ouro) return [0, d.ouro];
+    const it = d.it; if (base(it).stack) return [it.id, it.n];
+    const o = [it.id, it.lvl || 1, G.D.RARITY[it.rar || 'comum'].ix, it.plus | 0, it.tier | 0];
+    for (const [k, v] of it.aff || []) o.push(k, v);
+    return o;
+  }
+  // devolve { ouro } ou { it }; null se algo não existir no jogo
+  function abre(o) {
+    if (!Array.isArray(o) || o.length < 2) return null;
+    if (o[0] === 0) return o.length === 2 && int(o[1], 1, MAX_OURO) ? { ouro: o[1] } : null;
+    const id = o[0], b = typeof id === 'string' ? tem(G.D.ITEMS, id) : null;
+    if (!b || !podeLargar(id)) return null;
+    if (b.stack) return o.length === 2 && int(o[1], 1, MAX_N) ? { it: { id, n: o[1] } } : null;
+    if (o.length < 5 || o.length > 5 + 2 * 6 || !int(o[1], 1, 24) || !int(o[2], 0, 4) || !int(o[3], 0, 5) || !int(o[4], 0, G.D.TIERS.length - 1)) return null;
+    const aff = [];
+    for (let i = 5; i < o.length; i += 2) { if (!G.S.Items.valeAfixo(o[i], o[i + 1])) return null; aff.push([o[i], o[i + 1]]); }
+    return { it: { uid: uid('i'), id, rar: b.rar || G.D.RAR_ORDER[o[2]], lvl: o[1], plus: o[3], aff, tier: b.tiered ? o[4] : 0 } };
+  }
+  function le(v) {
+    if (!Array.isArray(v) || v.length !== 5 || typeof v[0] !== 'string' || !MAPA.test(v[0]) || !int(v[1], 0, 400) || !int(v[2], 0, 400)) return null;
+    const d = abre(v[3]); if (!d) return null;
+    return Object.assign(d, { m: v[0], x: v[1], y: v[2], gr: typeof v[4] === 'string' && GRUPO.test(v[4]) ? v[4] : '' });
+  }
+  const nome = (d) => (d.ouro ? fmtGold(d.ouro) + ' de ouro' : G.S.Items.name(d.it) + (d.it.n > 1 ? ' ×' + d.it.n : ''));
+  const cor = (d) => (d.ouro ? '#feae34' : base(d.it).stack ? '#f4ecd8' : G.S.Items.color(d.it));
+  const icone = (d) => (d.ouro ? 'coin' : base(d.it).ic);
+  const poeNaBolsa = (d) => { if (d.ouro) G.S.Inv.gold(d.ouro); else { G.S.Inv.addItem(d.it); if (base(d.it).stack) G.emit('item', d.it.id); } };
+  // cada mudança vai para o salvamento na hora: a bolsa e o chão são gravados juntos
+  const guarda = () => G.S.Online.write();
+
+  // ------------------------------------------------------------ o que os outros veem
+  const conta = (d) => [d.m, d.x, d.y, fecha(d), d.gr || 0];
+  function estado(L) {
+    const ch = {}, dd = {}; let n = 0, k = 0;
+    for (const id in L) { const p = dei.get(id); ch[id] = conta(L[id]); n++; if (p && p.pid) { dd[id] = [p.pid, p.n]; k++; } }
+    for (const [id, s] of soltas) { ch[id] = s.ch; dd[id] = [s.pid, s.n]; n++; k++; }
+    return { ch: n ? ch : null, dd: k ? dd : null };
+  }
+  function publica() { vez++; W().mundo.set(estado(meu())); }
+  function pedidos() { const o = {}; let n = 0; for (const [id, q] of pedindo) { o[id] = q.n; n++; } for (const [id, q] of recibos) { o[id] = -q.n; n++; } return n ? o : null; }
+  function publicaPedidos() { W().mundo.set({ pg: pedidos() }); }
+
+  // ------------------------------------------------------------ largar e pegar de volta
+  // o: { it, n } ou { ouro: n }; onde: [x, y]
+  function larga(o, onde) {
+    const st = G.st, L = meu(), I = G.S.Inv;
+    if (!Mu().jogando || !W().mapaId || !st.on.chao) return { ok: false, why: 'Só dá para largar coisas no mundo online.' };
+    const d = { m: W().mapaId, x: onde[0], y: onde[1], gr: Mu().membros().length ? W().gr : '', em: agora() }, it = o.it; // em grupo, só o grupo pega
+    if (it) {
+      if (!st.inv.includes(it)) return { ok: false, why: 'Isso não está mais na sua bolsa.' };
+      if (!podeLargar(it)) return { ok: false, why: 'Itens de missão ficam sempre com você.' };
+      d.it = base(it).stack ? { id: it.id, n: clamp(Math.floor(o.n) || 1, 1, Math.min(it.n, MAX_N)) } : it;
+    } else {
+      d.ouro = Math.min(Math.floor(o.ouro) || 0, st.gold, MAX_OURO);
+      if (d.ouro < 1) return { ok: false, why: 'Você não tem ouro para largar.' };
+    }
+    if (!abre(fecha(d))) return { ok: false, why: 'Isto não pode ser largado.' };
+    if (Object.keys(L).length + soltas.size >= MAX || JSON.stringify([estado(L).ch, conta(d)]).length > ESPACO) return { ok: false, why: 'Já tem muita coisa sua no chão. Espere alguém pegar ou recolha antes de largar mais.' };
+    if (d.ouro) I.gold(-d.ouro); else if (base(it).stack) I.remove(it.id, d.it.n); else I.removeItem(it);
+    const id = N().rnd(7); L[id] = d;
+    publica(); guarda(); N().tick();
+    return { ok: true, id, d };
+  }
+  function volta(id) {
+    const L = meu(), d = tem(L, id); if (!d) return { ok: false, why: 'Isso não está mais aqui.' };
+    const p = dei.get(id), g = p && p.pid && Mu().gente.get(p.pid);
+    if (p && p.pid) return { ok: false, why: (g ? g.n : 'Alguém') + ' está pegando isto agora.' };
+    delete L[id]; dei.delete(id); poeNaBolsa(d);
+    publica(); guarda(); N().tick();
+    return { ok: true, volta: true, d };
+  }
+  // tudo o que ninguém pegou volta para a bolsa. saindo: o que já dei fica anotado até o outro confirmar
+  function recolhe(saindo) {
+    const L = meu(), l = [], c = W().mundo, avisado = !!c && !c.sujo.has('dd');
+    for (const id of Object.keys(L)) {
+      const p = dei.get(id), d = L[id];
+      if (p && p.pid) { if (!saindo) continue; if (avisado && !p.sem) { soltas.set(id, { pid: p.pid, n: p.n, ch: conta(d), t: agora(), slot: G.S.Online.slot }); dei.delete(id); continue; } }
+      l.push(d); poeNaBolsa(d); delete L[id]; dei.delete(id);
+    }
+    if (Mu().jogando) publica();
+    if (l.length && !saindo) { guarda(); N().tick(); }
+    return l;
+  }
+  // ao abrir o personagem: o que ficou no chão quando o jogo fechou, menos o que alguém mostra que já pegou
+  function devolve() {
+    const L = G.st.on.chao, c = W().mundo; voltou = 0;
+    if (L && typeof L === 'object') for (const id of Object.keys(L)) {
+      const d = L[id]; if (!d || typeof d !== 'object') continue;
+      const q = c && Array.isArray(d.dei) && c.par(d.dei[0]); if (q && tem(q.e.pg, id) === -d.dei[1]) continue;
+      if (int(d.ouro, 1, MAX_OURO)) { poeNaBolsa({ ouro: d.ouro }); voltou++; }
+      else if (d.it && typeof d.it === 'object' && typeof d.it.id === 'string' && tem(G.D.ITEMS, d.it.id) && podeLargar(d.it.id) && (!base(d.it).stack || int(d.it.n, 1, MAX_N))) { G.S.Inv.addItem(d.it); voltou++; }
+    }
+    G.st.on.chao = {};
+    let muda = false; for (const [id, s] of soltas) if (s.slot === G.S.Online.slot) { soltas.delete(id); muda = true; }
+    if (muda && c) publica();
+  }
+
+  // ------------------------------------------------------------ pegar o que é dos outros
+  const livre = (d) => !d.gr || d.gr === W().gr;
+  function pega(d) {
+    if (d.meu) return volta(d.id);
+    const g = Mu().gente.get(d.pid), at = acha(d.id); if (!g || !at) return { ok: false, why: 'Isso não está mais aqui.' };
+    if (!livre(at)) return { ok: false, why: 'Só o grupo de ' + g.n + ' pode pegar isto.' };
+    if (pedindo.has(d.id)) return { ok: true };
+    if (!N().ligado()) return { ok: false, why: 'Sem conexão agora. Tente de novo em instantes.' };
+    if (pedindo.size >= 6) return { ok: false, why: 'Espere chegar o que você já está pegando.' };
+    pedindo.set(d.id, { dono: d.pid, nome: g.n, n: 1 + Math.floor(N().cfg.sorte() * 999999999), t: agora(), rep: agora(), d: at });
+    publicaPedidos(); N().tick();
+    return { ok: true };
+  }
+  function desisto(id, por, n) { const q = pedindo.get(id); pedindo.delete(id); publicaPedidos(); G.emit('on:perdi', { d: q.d, por, n }); }
+  // o dono respondeu?
+  function confere(id) {
+    const q = pedindo.get(id), p = W().mundo.par(q.dono), g = Mu().gente.get(q.dono); if (g) q.nome = g.n;
+    if (!p) { desisto(id, 'saiu', q.nome); return; }
+    const dd = tem(p.e.dd, id), ch = tem(p.e.ch, id), para = Array.isArray(dd) ? dd[0] : '', d = ch && le(ch); if (d) d.id = id;
+    if (d && para === N().me && dd[1] === q.n) { // vale mesmo se o dono acabou de voltar ao saguão
+      pedindo.delete(id); recibos.set(id, { dono: q.dono, n: q.n, t: agora(), rep: agora(), k: 0 });
+      poeNaBolsa(d); publicaPedidos(); guarda(); N().tick();
+      G.emit('on:peguei', { d, n: q.nome });
+    } else if (!g) desisto(id, 'saiu', q.nome);
+    else if (!d) desisto(id, 'foi', g.n);
+    else if (para && para !== N().me) { const o = Mu().gente.get(para); desisto(id, 'outro', o ? o.n : ''); }
+    else if (agora() - q.t > RESPOSTA) desisto(id, 'calado', g.n);
+    else if (agora() - q.rep > REPETE) { q.rep = agora(); W().mundo.repete(); } // o recado pode ter se perdido
+  }
+  function limpaRecibos() {
+    let muda = false;
+    for (const [id, r] of recibos) {
+      const p = W().mundo && W().mundo.par(r.dono);
+      if ((p && !tem(p.e.ch, id)) || agora() - r.t > RECIBO || recibos.size > 12) { recibos.delete(id); muda = true; }
+      else if (p && r.k < 3 && agora() - r.rep > REPETE) { r.k++; r.rep = agora(); W().mundo.repete(); } // o dono ainda não viu
+    }
+    if (muda) publicaPedidos();
+  }
+
+  // ------------------------------------------------------------ dar o que é meu
+  // q: alguém que pediu, desistiu ou já pegou
+  function atende(q) {
+    const pg = q.e.pg, L = meu(); let muda = false;
+    if (!pg || typeof pg !== 'object') return false;
+    for (const id of Object.keys(pg).slice(0, 24)) {
+      const d = tem(L, id), v = pg[id]; if (!d || !int(Math.abs(v), 1, 1e9)) continue;
+      const p = dei.get(id);
+      if (v < 0) { if (p && p.antes.get(q.id) === -v) { entregue(id, q.id); muda = true; } continue; }
+      if (p && p.pid) { if (p.pid === q.id && p.n !== v) { p.n = v; p.antes.set(q.id, v); d.dei = [q.id, v]; muda = true; } continue; } // desistiu e pediu de novo
+      const g = Mu().gente.get(q.id); if (!g || (d.gr && g.gr !== d.gr)) continue;
+      const o = p || { antes: new Map() }; o.pid = q.id; o.n = v; o.sem = 0; o.antes.set(q.id, v); dei.set(id, o); d.dei = [q.id, v]; muda = true;
+    }
+    if (muda) guarda();
+    return muda;
+  }
+  function entregue(id, pid) {
+    const L = meu(), d = L[id], g = Mu().gente.get(pid);
+    delete L[id]; dei.delete(id); guarda();
+    G.emit('on:pegou', { d: Object.assign({ id }, d), n: g ? g.n : 'Alguém' });
+  }
+  // quem eu tinha escolhido sumiu ou desistiu antes de pegar: a coisa continua no chão (espero um pouco, porque um recado velho pode chegar depois)
+  function confereDados() {
+    const L = meu(); let muda = false;
+    for (const [id, p] of dei) {
+      if (!p.pid) continue;
+      const q = W().mundo.par(p.pid); if (q && int(tem(q.e.pg, id), 1, 1e9)) { p.sem = 0; continue; }
+      if (!p.sem) p.sem = agora(); else if (agora() - p.sem > 1500) { p.pid = ''; p.sem = 0; if (L[id]) delete L[id].dei; muda = true; }
+    }
+    return muda;
+  }
+
+  // ------------------------------------------------------------ chamado pelo mundo
+  // mudou algo de alguém. g: a pessoa (null: está no saguão); novo: acabei de conhecer
+  function ouve(q, g, ks, novo) {
+    if (!g) saiu(q.id); else if (ks.includes('ch') || ks.includes('dd')) leu(q, g, novo);
+    if (soltas.size && ks.includes('pg')) soltasVistas(q);
+    if (!Mu().jogando || !G.st) return;
+    if (ks.includes('pg') && atende(q)) { publica(); N().tick(); }
+    for (const [id, p] of [...pedindo]) if (p.dono === q.id) confere(id);
+  }
+  function saiu(pid) { if (deles.delete(pid)) vez++; }
+  // o que dei antes de sair do mundo: já pegaram? (sem resposta, some depois de um tempo)
+  function soltasVistas(q) {
+    let muda = false;
+    for (const [id, s] of soltas) {
+      const pegou = q && q.id === s.pid && tem(q.e.pg, id) === -s.n; if (!pegou && agora() - s.t < 20000) continue;
+      soltas.delete(id); muda = true; if (pegou) G.S.Online.levaram(s.slot, id);
+    }
+    if (muda) publica();
+  }
+  function leu(q, g, novo) {
+    const ch = q.e.ch, dd = q.e.dd, tinha = deles.get(q.id), m = new Map(); let n = 0;
+    if (ch && typeof ch === 'object') for (const id of Object.keys(ch)) {
+      if (++n > MAX) break; if (!COISA.test(id)) continue;
+      const d = le(ch[id]); if (!d) continue;
+      const era = tinha && tinha.get(id), para = tem(dd, id);
+      Object.assign(d, { id, pid: q.id, em: era ? era.em : novo ? 0 : agora(), para: Array.isArray(para) && typeof para[0] === 'string' ? para[0] : '' }); m.set(id, d);
+      if (avisei.has(id)) continue; avisei.add(id); if (avisei.size > 500) avisei.delete(avisei.values().next().value);
+      if (!era && !novo && Mu().jogando) { // quem larga e pega sem parar não enche a conversa dos outros
+        const r = (ritmo.get(q.id) || []).filter((x) => agora() - x < 12000); r.push(agora()); ritmo.set(q.id, r);
+        if (r.length <= 6) G.emit('on:largou', { g, d });
+      }
+    }
+    if (m.size) deles.set(q.id, m); else deles.delete(q.id);
+    vez++;
+  }
+  let tCuida = -1e15;
+  function tick() {
+    if (recibos.size) limpaRecibos();
+    if (soltas.size) soltasVistas();
+    if (!Mu().jogando || !G.st) return;
+    for (const id of [...pedindo.keys()]) if (pedindo.has(id)) confere(id);
+    const L = meu(), ids = Object.keys(L); if (!ids.length) return;
+    let muda = dei.size > 0 && confereDados();
+    if (agora() - tCuida > 500) {
+      tCuida = agora();
+      for (const q of W().mundo.pares.values()) if (q.e.pg && atende(q)) muda = true; // entrou no grupo depois de pedir
+      let n = 0; // a masmorra de ontem fecha: o que ficou lá dentro volta
+      for (const id of ids) { const d = L[id], D = d && G.S.Dungeon.le(d.m), p = dei.get(id); if (D && D.dia !== G.S.Online.dia() && d.m !== W().mapaId && !(p && p.pid)) { delete L[id]; dei.delete(id); poeNaBolsa(d); n++; } }
+      if (n) { muda = true; guarda(); G.emit('on:perdi', { por: 'dia', n }); }
+    }
+    if (muda) { publica(); N().tick(); }
+  }
+
+  // ------------------------------------------------------------ para a tela
+  // tudo o que está no chão deste mapa. O que já é de outra pessoa não aparece
+  function lista(mapa) {
+    const k = mapa + '|' + vez; if (foto && foto.k === k) return foto.l;
+    const l = [], L = meu();
+    for (const id in L) if (L[id].m === mapa) { const p = dei.get(id); l.push(Object.assign({ id, pid: N().me, meu: true, para: (p && p.pid) || '' }, L[id])); }
+    for (const m of deles.values()) for (const d of m.values()) if (d.m === mapa && (!d.para || d.para === N().me)) l.push(d);
+    foto = { k, l }; return l;
+  }
+  function acha(id) { const d = tem(meu(), id); if (d) return Object.assign({ id, pid: N().me, meu: true }, d); for (const m of deles.values()) if (m.has(id)) return m.get(id); return null; }
+  const em = (mapa, x, y) => lista(mapa).some((d) => d.x === x && d.y === y);
+  // o que pegar primeiro, destas casas (a primeira tem preferência): o que me deram, o que é meu, o que não posso
+  function perto(mapa, casas) {
+    let r = null, nota = 9;
+    for (const d of lista(mapa)) { const i = casas.findIndex(([x, y]) => x === d.x && y === d.y); if (i < 0) continue; const q = i + (d.meu ? 2 : livre(d) ? 0 : 4); if (q < nota) { nota = q; r = d; } }
+    return r;
+  }
+  const dono = (d) => { const g = Mu().gente.get(d.pid); return g ? g.n : 'alguém'; };
+  return {
+    MAX, MAX_OURO, zera, para, podeLargar, fecha, abre, le, nome, cor, icone, larga, volta, recolhe, devolve, pega, livre, dono, ouve, saiu, tick, lista, acha, em, perto,
+    pedindo: (id) => { if (!id) return pedindo.size; const q = pedindo.get(id); return q ? Math.max(1, agora() - q.t) : 0; }, // há quanto tempo pedi
+    get meus() { return Object.keys(meu()).length; }, get voltou() { const v = voltou; voltou = 0; return v; },
+  };
+})();
+G.S.Chao = Chao;
+
 // ==== 28-sys-online.js ====
 // =====================================================================
 //  ELDORIA · modo online — personagens próprios e regras do mundo comum
-//  Os heróis online moram em 3 espaços só deles (eldoria.online.1..3).
+//  Os heróis online moram em 3 espaços só deles (eldoria.online.1..3). Do 4 em
+//  diante são os que vieram de outro aparelho pela conta, sem espaço livre.
 //  Um herói da história pode servir de modelo na criação; depois disso
 //  os dois não têm mais ligação: níveis, itens e ouro são separados, e
 //  nada feito aqui grava nos saves da história (nem o contrário).
@@ -12331,7 +12630,7 @@ const Online = (() => {
   function nasce(hero) {
     const st = G.S.Game.blank(hero);
     st.online = 1; st.gold = 80;
-    st.on = { dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {} };
+    st.on = { dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {}, chao: {} };
     const sp = G.D.MAPS[HUB].start;
     Object.assign(st.world, { map: HUB, x: sp[0], y: sp[1], dir: sp[2] || 0 });
     G.st = st;
@@ -12345,7 +12644,7 @@ const Online = (() => {
   function create(slot, cls, attrs, o) {
     G.RNG.seed((Date.now() ^ 0x5bd1e995) >>> 0);
     nasce(G.S.Game.newHero(cls, attrs, o));
-    kit(cls);
+    kit(cls); ls().abreTrecho();
     atual = slot; write();
     return G.st;
   }
@@ -12371,7 +12670,7 @@ const Online = (() => {
       nasce(n);
       kit(h.cls);
     }
-    atual = slot; write();
+    ls().abreTrecho(); atual = slot; write();
     return G.st;
   }
 
@@ -12383,23 +12682,33 @@ const Online = (() => {
   function write() {
     if (!ativo() || !atual) return false;
     if (G.SC.explore && G.SC.explore.syncWorld && G.scene && G.scene.has(G.SC.explore)) G.SC.explore.syncWorld();
+    ls().anota();
     ls().grava(KEY + atual, { v: 1, at: Date.now(), meta: meta(), st: G.st });
     return true;
   }
   function read(slot) { const d = ls().abreOuAntes(KEY + slot); return d && d.st.online ? d : null; }
-  const list = () => SLOTS.map((k) => ({ slot: k, data: read(k) }));
+  const espacos = () => SLOTS.concat(['4', '5', '6', '7', '8', '9'].filter((k) => ls().lsGet(KEY + k)));
+  const list = () => espacos().map((k) => ({ slot: k, data: read(k) })).filter((s) => s.data || SLOTS.includes(s.slot));
   function erase(slot) { ls().lsDel(KEY + slot); ls().lsDel(KEY + slot + ls().ANTES); if (atual === slot) atual = null; }
   // coloca o personagem do espaço em jogo
   function enter(slot) {
     const d = read(slot); if (!d) return false;
     G.st = d.st; atual = slot;
-    ls().migrate(G.st);
-    G.st.on = Object.assign({ dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {} }, G.st.on);
+    ls().migrate(G.st); ls().abreTrecho();
+    G.st.on = Object.assign({ dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {}, chao: {} }, G.st.on);
+    const tinha = Object.keys(G.st.on.chao || {}).length; G.S.Chao.devolve();
     G.st.party = ['hero']; G.st.comps = {};
     if (G.st.hero.ko || !(G.st.hero.hp > 0)) G.S.Char.full(G.st.hero);
     virada();
     if (!G.D.MAPS[G.st.world.map]) aoBastiao();
+    if (tinha) write();
+    if (ls().aoAbrir) ls().aoAbrir();
     return true;
+  }
+  // alguém confirmou que levou uma coisa que este personagem deixou no chão pouco antes de sair do mundo
+  function levaram(slot, id) {
+    const d = read(slot), L = d && d.st.on && d.st.on.chao; if (!L || !L[id] || slot === atual) return;
+    delete L[id]; ls().grava(KEY + slot, d);
   }
   function leave(semGravar) { if (!semGravar) write(); atual = null; G.st = null; }
 
@@ -12466,7 +12775,7 @@ const Online = (() => {
     c[id] = h;
     return G.S.Items.gen(Math.min(20, lvl), { rarity: G.RNG.chance(lvl >= 10 ? 0.4 : 0.2) ? 'epico' : 'raro', boost: 2, cls: G.st.hero.cls });
   }
-  return { morto, marcaMorto, venceu, chegou, escolheFenda, KEY, SLOTS, HUB, ativo, create, fromStory, write, read, list, erase, enter, leave, virada, aoBastiao, derrota, xpJusto, chefeCaiu, dia, diaDe, resta, get slot() { return atual; } };
+  return { morto, marcaMorto, venceu, chegou, escolheFenda, KEY, SLOTS, HUB, ativo, create, fromStory, write, read, list, erase, enter, leave, levaram, virada, aoBastiao, derrota, xpJusto, chefeCaiu, dia, diaDe, resta, get slot() { return atual; } };
 })();
 G.S.Online = Online;
 
@@ -12604,7 +12913,7 @@ G.D.DLG = G.D.DLG || {};
 
 // ==== 29-sys-save.js ====
 // =====================================================================
-//  ELDORIA · novo jogo, salvamento (3 espaços + automático) e guilda
+//  ELDORIA · novo jogo, salvamento (3 espaços + automático + guardados) e guilda
 // =====================================================================
 const Game = (() => {
   // o: { name (apelido), look (aparência) }; sem eles, vale o nome e a aparência da classe
@@ -12614,10 +12923,11 @@ const Game = (() => {
     hero.attrs0 = Object.assign({}, hero.attrs);
     return hero;
   }
-  // estado de um jogo que acabou de começar (história ou online)
+  // estado de um jogo que acabou de começar (história ou online). av: o número desta aventura, que a segue para sempre; li: a linhagem (Save.anota)
+  const novoAv = () => (Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 8)).slice(0, 10);
   function blank(hero) {
     return {
-      v: 1, hero, comps: {}, party: ['hero'], gold: 60, inv: [], flags: {}, quests: {}, lore: [], rep: {},
+      v: 1, av: novoAv(), li: { a: 1 }, hero, comps: {}, party: ['hero'], gold: 60, inv: [], flags: {}, quests: {}, lore: [], rep: {},
       world: { map: 'pedra_clara', x: 0, y: 0, dir: 0, visited: {}, chests: {}, killed: {}, ents: {}, lastTown: null, towns: {} },
       guild: { rank: 0, pts: 0, done: 0, board: {}, defs: {} },
       time: 0, stats: { kills: 0, battles: 0, steps: 0, deaths: 0, wins: 0 },
@@ -12631,60 +12941,147 @@ const Game = (() => {
     G.S.Inv.add('racao', 2);
     const sp = G.D.MAPS.pedra_clara.start;
     G.st.world.x = sp[0]; G.st.world.y = sp[1]; G.st.world.dir = sp[2] || 0;
-    G.S.Save.visto();
+    G.S.Save.visto(); G.S.Save.abreTrecho();
     return G.st;
   }
-  return { newGame, newHero, blank };
+  return { newGame, newHero, blank, novoAv };
 })();
 G.S.Game = Game;
 
 const Save = (() => {
   const KEY = 'eldoria.save.';
-  const mem = {}; // reserva se o navegador não permitir localStorage
+  const mem = {}; // reserva do que o navegador não deixou gravar
   let warned = false;
-  function lsGet(k) { try { const v = localStorage.getItem(k); if (v != null) return v; } catch (e) {} return mem[k] || null; }
-  function lsDel(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} }
-  function lsSet(k, v) { mem[k] = v; try { localStorage.setItem(k, v); return true; } catch (e) { if (!warned) { warned = true; G.notify && G.notify('Este navegador bloqueou o salvamento permanente; o progresso fica só nesta sessão.', '#e43b44'); } return false; } }
+  function lsGet(k) { if (mem[k] != null) return mem[k]; try { return localStorage.getItem(k); } catch (e) { return null; } }
+  const avisa = (k) => { if (Save.aoGravar && DE_JOGO.test(k)) Save.aoGravar(k); }; // a conta (31-conta.js) leva para fora deste aparelho o que mudou
+  const DE_JOGO = /^eldoria\.(save|online)\.(auto|[1-9]|g[0-9a-z]+)$/;
+  function lsDel(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) {} avisa(k); }
+  function lsSet(k, v) { let foi = true; try { localStorage.setItem(k, v); delete mem[k]; } catch (e) { mem[k] = v; foi = false; if (!warned) { warned = true; G.notify && G.notify('Este navegador bloqueou o salvamento permanente; o progresso fica só nesta sessão.', '#e43b44'); } } avisa(k); return foi; }
+  // guardou de verdade? Num navegador que não deixa guardar nada, tudo vale só até fechar a página, e aí a memória basta
+  const semDisco = () => { try { localStorage.setItem('eldoria.teste', '1'); localStorage.removeItem('eldoria.teste'); return false; } catch (e) { return true; } };
+  // soDisco: se não coube, tudo fica como estava
+  const guardou = (k, v, soDisco) => { if (lsSet(k, v) || semDisco()) return true; if (soDisco) delete mem[k]; return false; };
+  function chaves(pre) { const l = new Set(Object.keys(mem)); try { for (let i = 0; i < localStorage.length; i++) l.add(localStorage.key(i)); } catch (e) {} return [...l].filter((k) => k.startsWith(pre) && DE_JOGO.test(k) && lsGet(k) != null).sort(); }
   // Além do salvamento automático fica guardado o de uns minutos antes, ou do mapa anterior. Se um se estragar, vale o outro:
   // um arquivo ruim nunca deixa a pessoa sem a aventura.
   const ANTES = '.antes', IDADE = 8 * 60e3;
   const serve = (d) => { const s = d && d.st, h = s && s.hero; return !!(h && G.D.CLASSES[h.cls] && s.world && Array.isArray(s.party) && Array.isArray(s.inv)); };
-  function abre(k) { const s = lsGet(k); if (!s) return null; try { const d = JSON.parse(s); return serve(d) ? d : null; } catch (e) { return null; } }
-  function grava(k, d) {
+  function deTexto(s) { try { const d = JSON.parse(s); return serve(d) ? d : null; } catch (e) { return null; } }
+  function abre(k) { const s = lsGet(k); return s ? deTexto(s) : null; }
+  function grava(k, d, soDisco) {
     const a = abre(k), b = a && abre(k + ANTES);
     if (a && (!b || !(a.at - b.at < IDADE) || a.st.world.map !== d.st.world.map || a.st.hero.cls !== b.st.hero.cls)) lsSet(k + ANTES, lsGet(k));
-    return lsSet(k, JSON.stringify(d));
+    return guardou(k, JSON.stringify(d), soDisco);
   }
   const abreOuAntes = (k) => abre(k) || abre(k + ANTES);
+  // ---------- uma gravação automática por aventura ----------
+  // O espaço automático é da aventura de agora. Quando outra ocupa o lugar dela, a anterior não some: vai para os Guardados, que
+  // aparecem embaixo dos espaços em "Continuar". Os ids: g<av> é a última gravação de uma aventura; g<av>r<marca> é uma cópia que
+  // seguiu por outro caminho. Um guardado só sai de lá se a pessoa apagar, ou quando o automático já contém tudo o que há nele.
+  // A linhagem de uma gravação diz de onde ela veio. Cada vez que um jogo é aberto começa um trecho novo, que conta as mudanças
+  // gravadas dali em diante (só andar não conta). Se uma gravação tem todos os trechos de outra, tão longe ou mais, ela é continuação
+  // da outra; se cada uma tem algum que falta na outra, são dois caminhos da mesma aventura. Quem volta a um salvamento antigo e segue
+  // dali troca um caminho por outro de propósito: o novo herda os trechos do trocado, e assim nenhum aparelho guarda cópia do que não se quis.
+  const marca = (t) => { let a = 0x811c9dc5, b = 0x1000193; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+  const feito = (st) => marca(JSON.stringify(Object.assign({}, st, { time: 0, li: 0 })));
+  const parado = (st) => feito(Object.assign({}, st, { stats: Object.assign({}, st.stats, { steps: 0 }), world: Object.assign({}, st.world, { x: 0, y: 0, dir: 0 }) }));
+  const velha = () => ({ ['v' + Math.random().toString(36).slice(2, 8)]: 1 }); // de antes de haver linhagem: não dá para saber, então vale como um caminho só dela
+  let dono = null, trecho = '', ultimo = '', tAnota = 0;
+  function abreTrecho() { dono = G.st; trecho = 't' + Math.random().toString(36).slice(2, 7); ultimo = parado(G.st); tAnota = Date.now(); }
+  // antes de cada gravação do jogo aberto. Mudança que ninguém provocou (Save.gente responde) espera a próxima
+  function anota() {
+    if (dono !== G.st) abreTrecho();
+    const p = parado(G.st); if (p === ultimo || (Save.gente && !Save.gente(tAnota))) return;
+    G.st.li[trecho] = (G.st.li[trecho] | 0) + 1; ultimo = p; tAnota = Date.now();
+  }
+  // a gravação d já contém tudo o que há em v
+  const tem = (d, v) => { const a = d.st.li || {}, b = v.st.li || {}, l = Object.keys(b); return d.st.av === v.st.av && l.length > 0 && l.every((k) => a[k] >= b[k]); };
+  const contido = (d, menos) => chaves(KEY).some((k) => { const o = k !== menos && abre(k); return o && tem(o, d); }); // algum espaço da história já contém d?
+  // Quanto já se fez, para escolher entre dois caminhos. O relógio não serve: ele anda mesmo com o jogo parado
+  function esforco(s) { const t = s.stats || {}; let q = 0; for (const k in s.quests || {}) q += s.quests[k] && s.quests[k].done ? 3 : 1; return (t.steps | 0) + 60 * (t.battles | 0) + 100 * (q + (s.hero.lvl | 0)); }
+  // cópia separada de uma gravação; devolve o espaço dela, ou '' se não coube
+  const nomeCopia = (d) => 'g' + d.st.av + 'r' + feito(d.st);
+  function separa(d) { const s = nomeCopia(d); return guardou(KEY + s, JSON.stringify(d), true) ? s : ''; }
+  // Chamada antes de 'novo' ocupar o automático. Devolve o espaço da cópia, 'ja' se ela não faz falta, ou '' se não houve lugar.
+  // cuida: vale também para outro caminho da mesma aventura (sem isso, voltar a um salvamento dela é decisão de quem joga, como sempre foi)
+  function guardaAuto(novo, cuida) {
+    const v = abre(KEY + 'auto'), mesma = v && v.st.av === novo.st.av; if (!v || (mesma && !cuida)) return 'ja';
+    if (!cuida && v.st.time < 120 && esforco(v.st) < 400) return 'ja'; // mal tinha começado
+    if (tem(novo, v) || contido(v, KEY + 'auto')) return 'ja';
+    const s = 'g' + v.st.av, g = abre(KEY + s);
+    return mesma || (g && !tem(v, g)) ? separa(v) : guardou(KEY + s, JSON.stringify(v), true) ? s : '';
+  }
+  // o automático acabou de ser gravado: as cópias desta aventura que ele já contém não servem mais
+  function limpaGuardado(novo) { for (const k of chaves(KEY + 'g' + novo.st.av)) { const g = abre(k); if (g && tem(novo, g)) lsDel(k); } }
+  // o automático é de outra aba ou de outro aparelho: o que só existe na tela desta página vai para um guardado dela, sempre o mesmo
+  function aparte(d) {
+    if (contido(d)) return true;
+    const a = abre(KEY + 'auto'), k = KEY + 'g' + d.st.av, g = abre(k);
+    return guardou((a && a.st.av === d.st.av) || (g && !tem(d, g)) ? k + 'r' + trecho : k, JSON.stringify(d));
+  }
+  // continuar um guardado: ele vira o automático, e o que estava lá vai para os Guardados
+  function traz(slot) {
+    const d = abre(KEY + slot); if (!d) return false;
+    if (!guardaAuto(d, true) || !grava(KEY + 'auto', d, true)) return false;
+    lsDel(KEY + slot); return true;
+  }
+  const guardados = () => chaves(KEY + 'g').map((k) => ({ slot: k.slice(KEY.length), data: read(k.slice(KEY.length)) })).filter((s) => s.data).sort((a, b) => b.data.at - a.data.at);
+  const apaga = (slot) => { if (slot[0] === 'g') lsDel(KEY + slot); };
+  // salvamentos de antes de as aventuras terem número: os que dividem algum item são da mesma, porque cada item tem o seu número de série
+  function adota() {
+    const l = ['auto', 'auto' + ANTES, '1', '2', '3'].map((s) => KEY + s).concat(chaves('eldoria.online.').flatMap((k) => [k, k + ANTES])).map((k) => ({ k, d: abre(k) })).filter((q) => q.d);
+    if (l.every((q) => q.d.st.av && q.d.st.li)) return;
+    for (const q of l) q.ids = new Set((JSON.stringify(q.d.st).match(/"uid":"\w+"/g) || []));
+    for (const q of l) {
+      if (q.d.st.av && q.d.st.li) continue;
+      const p = l.find((o) => o.d.st.av && o.d.st.hero.cls === q.d.st.hero.cls && !!o.d.st.online === !!q.d.st.online && [...q.ids].some((i) => o.ids.has(i)));
+      const igual = p && p.d.st.li && feito(Object.assign({}, p.d.st, { av: 0 })) === feito(Object.assign({}, q.d.st, { av: 0 }));
+      q.d.st.av = q.d.st.av || (p ? p.d.st.av : G.S.Game.novoAv()); q.d.st.li = igual ? p.d.st.li : velha(); lsSet(q.k, JSON.stringify(q.d));
+    }
+  }
   function meta(outro) {
     const s = outro || G.st, m = G.D.MAPS[s.world.map];
     return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : '?', time: Math.floor(s.time), party: s.party.map((id) => (id === 'hero' ? s.hero.cls : s.comps[id] ? s.comps[id].name : id)), gold: s.gold, quest: outro ? '' : mainQuestText() };
   }
   function mainQuestText() { const a = G.S.Quest.active('main'); return a.length ? G.D.QUESTS[a[0]].n : ''; }
+  // o que está no automático vai dar lugar a 'data'
+  function troca(data) {
+    const t = lsGet(KEY + 'auto'), v = t && deTexto(t); if (!v || tem(data, v)) return;
+    if (v.st.av !== data.st.av) { const s = guardaAuto(data); if (s && s !== 'ja' && G.notify) G.notify('A aventura de ' + v.st.hero.name + ' foi para os Guardados, em Continuar.', '#5fd3c7', 'save'); }
+    else if (t === meu) for (const k in v.st.li) data.st.li[k] = Math.max(data.st.li[k] || 0, v.st.li[k]); // a pessoa viu o que estava lá e preferiu voltar atrás
+    else if (!contido(v, KEY + 'auto')) separa(v); // outra aba ou outro aparelho deixou lá um caminho que ninguém aqui viu
+  }
+  function deAgora() { if (G.SC.explore && G.SC.explore.syncWorld) G.SC.explore.syncWorld(); anota(); return { v: 1, at: Date.now(), meta: meta(), st: G.st }; }
   function write(slot) {
     if (!G.st) return false;
     if (G.st.online) return G.S.Online.write(); // o personagem online tem o espaço dele; os da história ficam intocados
-    if (G.SC.explore && G.SC.explore.syncWorld) G.SC.explore.syncWorld();
-    const data = { v: 1, at: Date.now(), meta: meta(), st: G.st };
-    if (slot === 'auto') { grava(KEY + slot, data); meu = data.at; } else lsSet(KEY + slot, JSON.stringify(data));
+    const data = deAgora();
+    if (slot === 'auto') { if (Save.desvia && Save.desvia(data)) return aparte(data); troca(data); grava(KEY + slot, data); visto(); limpaGuardado(data); } else lsSet(KEY + slot, JSON.stringify(data));
     return true;
   }
-  // gravação silenciosa, de minuto em minuto: não passa por cima de um salvamento mais novo feito em outra aba
-  let meu = 0; // quando esta página leu ou gravou pela última vez
-  const visto = () => { meu = Date.now(); };
-  function quieto() { const d = abre(KEY + 'auto'); return d && d.at > meu ? false : write('auto'); }
+  // Gravação silenciosa, de minuto em minuto e ao fechar. Só escreve no automático se ele ainda é o que esta página leu ou deixou lá, ou se
+  // o jogo daqui é continuação dele. Se outra aba ou outro aparelho gravou no meio tempo, não passa por cima: guarda à parte
+  let meu = null;
+  const visto = () => { meu = lsGet(KEY + 'auto'); };
+  function quieto() {
+    const t = lsGet(KEY + 'auto'), d = t && t !== meu && G.st && !G.st.online ? deTexto(t) : null; if (!d) return write('auto');
+    const data = deAgora(); if (tem(data, d)) return feito(d.st) === feito(data.st) || write('auto');
+    aparte(data); return false;
+  }
   function read(slot) { const d = slot === 'auto' ? abreOuAntes(KEY + slot) : abre(KEY + slot); if (d && !(d.meta && d.meta.cls)) d.meta = meta(d.st); return d; }
   function list() { return ['auto', '1', '2', '3'].map((k) => ({ slot: k, data: read(k) })); }
   const antes = () => abre(KEY + 'auto' + ANTES);
   function load(slot, reserva) {
     const d = reserva ? antes() : read(slot); if (!d) return false;
+    if (slot[0] === 'g') traz(slot);
     G.st = d.st;
     migrate(G.st);
-    visto();
+    visto(); abreTrecho(); if (Save.aoAbrir) Save.aoAbrir();
     return true;
   }
   // salvamentos antigos ou com pedaços estragados: o que falta é refeito e o que o jogo não conhece sai
   function migrate(s) {
+    if (!s.av) s.av = G.S.Game.novoAv(); if (!s.li || typeof s.li !== 'object') s.li = velha();
     const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}), num = (v) => (Number.isFinite(v) ? v : 0), w = s.world, tem = (e) => !!(e && G.D.ITEMS[e.id]);
     for (const k of ['flags', 'quests', 'rep', 'comps']) s[k] = obj(s[k]);
     for (const k of ['visited', 'chests', 'killed', 'ents', 'towns']) w[k] = obj(w[k]);
@@ -12710,9 +13107,14 @@ const Save = (() => {
     write('auto');
     G.showSaveIcon && G.showSaveIcon();
   }
-  function any() { return list().some((s) => s.data); }
-  function latest() { let best = null; for (const s of list()) if (s.data && (!best || s.data.at > best.data.at)) best = s; return best; }
-  return { write, read, list, load, auto, any, latest, migrate, lsGet, lsSet, lsDel, grava, abreOuAntes, quieto, visto, antes, ANTES };
+  function any() { return list().some((s) => s.data) || chaves(KEY + 'g').length > 0; }
+  // o mais novo. Com uma aventura aberta, o mais novo dela: a conta pode ter acabado de trazer o de outra
+  function latest() {
+    const l = list().concat(guardados()).filter((s) => s.data), nov = (q) => q.reduce((b, s) => (!b || s.data.at > b.data.at ? s : b), null), av = G.st && !G.st.online && G.st.av;
+    return nov(l.filter((s) => s.data.st.av === av)) || nov(l.filter((s) => s.slot[0] !== 'g')) || nov(l);
+  }
+  const nome = (slot) => (slot === 'auto' ? 'Automático' : slot[0] === 'g' ? 'Guardado' : 'Espaço ' + slot);
+  return { write, read, list, load, auto, any, latest, migrate, lsGet, lsSet, lsDel, guardou, semDisco, grava, abreOuAntes, quieto, visto, antes, ANTES, KEY, abre, deTexto, chaves, esforco, tem, abreTrecho, anota, nomeCopia, contido, separa, aparte, guardaAuto, guardados, apaga, adota, nome, aoGravar: null, aoAbrir: null, desvia: null, gente: null };
 })();
 G.S.Save = Save;
 
@@ -13146,7 +13548,7 @@ const Cel = (() => {
     }
     const o = TF.o, frase = !!o.frase;
     barra.ok.textContent = o.ok || 'OK'; barra.el.placeholder = o.label || '';
-    barra.el.setAttribute('enterkeyhint', frase ? 'send' : 'done'); barra.el.setAttribute('autocapitalize', frase ? 'sentences' : 'words'); barra.el.setAttribute('autocorrect', frase ? 'on' : 'off'); barra.el.spellcheck = frase;
+    barra.el.setAttribute('enterkeyhint', frase ? 'send' : 'done'); barra.el.setAttribute('autocapitalize', frase ? 'sentences' : o.maiusc ? 'characters' : 'words'); barra.el.setAttribute('autocorrect', frase ? 'on' : 'off'); barra.el.spellcheck = frase;
     barra.style.display = 'flex';
     return barra.el;
   }
@@ -13212,6 +13614,736 @@ const Cel = (() => {
   });
 })();
 G.Cel = Cel;
+
+// ==== 31-conta-cifra.js ====
+// =====================================================================
+//  ELDORIA · conta — compactar, cifrar e assinar os salvamentos
+//  O que sai deste aparelho vai lacrado: só quem tem o código da conta
+//  abre. Tudo aqui é síncrono de propósito: ao fechar a página não sobra
+//  tempo para esperar o navegador, e o último salvamento precisa sair.
+//  Nada foi inventado: SHA-256, HMAC, PBKDF2, HKDF, ChaCha20, DEFLATE e a
+//  assinatura Schnorr da curva secp256k1 (BIP-340), conferidos em
+//  tests/conta.js contra os vetores oficiais e contra o Node.
+//  Não toca no DOM.
+// =====================================================================
+const Cifra = (() => {
+  // ------------------------------------------------------------ bytes e textos
+  const deTexto = (s) => new TextEncoder().encode(s), paraTexto = (b) => new TextDecoder('utf-8', { fatal: true }).decode(b);
+  function junta(...l) { let n = 0; for (const p of l) n += p.length; const o = new Uint8Array(n); n = 0; for (const p of l) { o.set(p, n); n += p.length; } return o; }
+  const hex = (b) => { let s = ''; for (const v of b) s += (v < 16 ? '0' : '') + v.toString(16); return s; };
+  const deHex = (s) => { const o = new Uint8Array(s.length >> 1); for (let i = 0; i < o.length; i++) o[i] = parseInt(s.substr(i * 2, 2), 16); return o; };
+  const paraB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 4096) s += String.fromCharCode.apply(null, b.subarray(i, i + 4096)); return btoa(s); };
+  const deB64 = (t) => { const s = atob(t), o = new Uint8Array(s.length); for (let i = 0; i < o.length; i++) o[i] = s.charCodeAt(i); return o; };
+  const sorteio = (n) => crypto.getRandomValues(new Uint8Array(n));
+
+  // ------------------------------------------------------------ SHA-256, HMAC e PBKDF2
+  const H0 = new Uint32Array(8), K = new Uint32Array(64);
+  for (let p = 2, n = 0; n < 64; p++) { // as constantes são as casas decimais das raízes dos primeiros primos
+    let primo = true; for (let d = 2; d * d <= p; d++) if (p % d === 0) { primo = false; break; }
+    if (!primo) continue;
+    const casas = (v) => (v - Math.floor(v)) * 4294967296;
+    if (n < 8) H0[n] = casas(Math.sqrt(p)); K[n++] = casas(Math.cbrt(p));
+  }
+  const W = new Uint32Array(64);
+  function mistura(h) { // as 16 primeiras palavras de W já estão no lugar
+    for (let i = 16; i < 64; i++) { const x = W[i - 15], y = W[i - 2]; W[i] = W[i - 16] + W[i - 7] + (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)); }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], q = h[7];
+    for (let i = 0; i < 64; i++) {
+      const t = (q + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0;
+      const u = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      q = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;
+    }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += q;
+  }
+  const poe = (b, o) => { for (let i = 0; i < 16; i++, o += 4) W[i] = (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]; };
+  const palavras = (h) => { const o = new Uint8Array(32); for (let i = 0; i < 8; i++) { o[i * 4] = h[i] >>> 24; o[i * 4 + 1] = h[i] >>> 16; o[i * 4 + 2] = h[i] >>> 8; o[i * 4 + 3] = h[i]; } return o; };
+  // h: estado de partida; antes: quantos bytes ele já engoliu
+  function termina(h, b, antes) {
+    let i = 0; for (; i + 64 <= b.length; i += 64) { poe(b, i); mistura(h); }
+    const r = b.length - i, fim = new Uint8Array(r < 56 ? 64 : 128), bits = (b.length + antes) * 8;
+    fim.set(b.subarray(i)); fim[r] = 128;
+    const n = fim.length; for (let j = 0; j < 4; j++) { fim[n - 1 - j] = (bits >>> (j * 8)) & 255; fim[n - 5 - j] = (Math.floor(bits / 4294967296) >>> (j * 8)) & 255; }
+    for (let j = 0; j < n; j += 64) { poe(fim, j); mistura(h); }
+    return palavras(h);
+  }
+  const sha256 = (b) => termina(H0.slice(), b, 0);
+  function chaveHmac(k) { // os dois estados que dependem só da chave
+    if (k.length > 64) k = sha256(k);
+    const faz = (x) => { const b = new Uint8Array(64).fill(x); for (let i = 0; i < k.length; i++) b[i] ^= k[i]; const h = H0.slice(); poe(b, 0); mistura(h); return h; };
+    return [faz(0x36), faz(0x5c)];
+  }
+  const hmacCom = (q, b) => termina(q[1].slice(), termina(q[0].slice(), b, 64), 64);
+  const hmac = (k, b) => hmacCom(chaveHmac(k), b);
+  // 32 bytes a partir de uma senha. Demora de propósito: quem tentar adivinhar códigos paga esse preço a cada tentativa
+  function pbkdf2(senha, sal, voltas) {
+    const q = chaveHmac(senha), u = hmacCom(q, junta(sal, [0, 0, 0, 1])), h = new Uint32Array(8), t = new Uint32Array(8), v = new Uint32Array(8);
+    for (let i = 0; i < 8; i++) v[i] = t[i] = (u[i * 4] << 24) | (u[i * 4 + 1] << 16) | (u[i * 4 + 2] << 8) | u[i * 4 + 3];
+    const bloco = (de) => { for (let i = 0; i < 8; i++) W[i] = v[i]; W[8] = 0x80000000; for (let i = 9; i < 15; i++) W[i] = 0; W[15] = 768; h.set(de); mistura(h); v.set(h); };
+    for (let n = 1; n < voltas; n++) { bloco(q[0]); bloco(q[1]); for (let i = 0; i < 8; i++) t[i] ^= v[i]; }
+    return palavras(t);
+  }
+
+  // ------------------------------------------------------------ ChaCha20
+  function chacha(chave, nonce, dados) {
+    const le = (b, i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24), s = new Int32Array(16), x = new Int32Array(16), o = new Uint8Array(dados.length);
+    s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+    for (let i = 0; i < 8; i++) s[4 + i] = le(chave, i * 4); for (let i = 0; i < 3; i++) s[13 + i] = le(nonce, i * 4);
+    const q = (a, b, c, d) => {
+      let v = x[d] ^ (x[a] = x[a] + x[b]); x[d] = (v << 16) | (v >>> 16); v = x[b] ^ (x[c] = x[c] + x[d]); x[b] = (v << 12) | (v >>> 20);
+      v = x[d] ^ (x[a] = x[a] + x[b]); x[d] = (v << 8) | (v >>> 24); v = x[b] ^ (x[c] = x[c] + x[d]); x[b] = (v << 7) | (v >>> 25);
+    };
+    for (let p = 0; p < dados.length; p += 64) {
+      x.set(s);
+      for (let i = 0; i < 10; i++) { q(0, 4, 8, 12); q(1, 5, 9, 13); q(2, 6, 10, 14); q(3, 7, 11, 15); q(0, 5, 10, 15); q(1, 6, 11, 12); q(2, 7, 8, 13); q(3, 4, 9, 14); }
+      for (let i = 0; i < 16; i++) x[i] += s[i];
+      for (let i = 0, n = Math.min(64, dados.length - p); i < n; i++) o[p + i] = dados[p + i] ^ (x[i >> 2] >>> ((i & 3) * 8));
+      s[12]++;
+    }
+    return o;
+  }
+  // lacre: [1][24 bytes sorteados][texto cifrado][16 bytes que provam que ninguém mexeu]. Cada lacre usa chaves próprias
+  const chavesDe = (k, n) => { const m = chaveHmac(hmac(k, n)), f = (i) => hmacCom(m, Uint8Array.of(i)); return [f(1), f(2).subarray(0, 12), f(3)]; };
+  function lacra(chave, dados, selo) {
+    const n = sorteio(24), [k, i, a] = chavesDe(chave, n), c = chacha(k, i, dados);
+    return junta([1], n, c, hmac(a, junta([1], n, c, deTexto(selo || ''))).subarray(0, 16));
+  }
+  function abre(chave, b, selo) { // null: não foi esta conta que lacrou, ou chegou estragado
+    if (!b || b.length < 41 || b[0] !== 1) return null;
+    const n = b.subarray(1, 25), c = b.subarray(25, b.length - 16), m = b.subarray(b.length - 16), [k, i, a] = chavesDe(chave, n), t = hmac(a, junta([1], n, c, deTexto(selo || '')));
+    let d = 0; for (let j = 0; j < 16; j++) d |= t[j] ^ m[j];
+    return d ? null : chacha(k, i, c);
+  }
+
+  // ------------------------------------------------------------ DEFLATE (tabela fixa): o salvamento é um texto cheio de repetições
+  const BASE_T = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], EXTRA_T = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+  const BASE_D = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], EXTRA_D = BASE_D.map((_, i) => (i < 4 ? 0 : (i >> 1) - 1));
+  const vira = (v, n) => { let r = 0; for (let i = 0; i < n; i++) { r = (r << 1) | (v & 1); v >>= 1; } return r; };
+  function compacta(b) {
+    const o = []; let ac = 0, nb = 0;
+    const bits = (v, n) => { ac |= v << nb; nb += n; while (nb >= 8) { o.push(ac & 255); ac >>>= 8; nb -= 8; } };
+    const letra = (v) => { if (v < 144) bits(vira(48 + v, 8), 8); else if (v < 256) bits(vira(400 + v - 144, 9), 9); else if (v < 280) bits(vira(v - 256, 7), 7); else bits(vira(192 + v - 280, 8), 8); };
+    const ult = new Int32Array(32768).fill(-1), ant = new Int32Array(b.length), id = (i) => ((b[i] << 10) ^ (b[i + 1] << 5) ^ b[i + 2]) & 32767, N = b.length;
+    const guarda = (i) => { if (i + 2 < N) { const h = id(i); ant[i] = ult[h]; ult[h] = i; } };
+    const melhor = (i) => { // o maior pedaço que já passou e se repete a partir daqui
+      let t = 2, d = 0; if (i + 2 >= N) return [0, 0];
+      const max = Math.min(258, N - i);
+      for (let j = ult[id(i)], v = 0; j >= 0 && i - j <= 32768 && v < 96; j = ant[j], v++) { if (b[j + t] !== b[i + t]) continue; let k = 0; while (k < max && b[j + k] === b[i + k]) k++; if (k > t) { t = k; d = i - j; if (k === max) break; } }
+      return d ? [t, d] : [0, 0];
+    };
+    bits(1, 1); bits(1, 2);
+    for (let i = 0; i < N;) {
+      let [t, d] = melhor(i); guarda(i);
+      if (t && t < 32) { const p = melhor(i + 1); if (p[0] > t) t = 0; } // vale mais a pena começar uma letra depois
+      if (!t) { letra(b[i++]); continue; }
+      let a = 28; while (BASE_T[a] > t) a--; letra(257 + a); bits(t - BASE_T[a], EXTRA_T[a]);
+      let c = 29; while (BASE_D[c] > d) c--; bits(vira(c, 5), 5); bits(d - BASE_D[c], EXTRA_D[c]);
+      for (let k = 1; k < t; k++) guarda(i + k); i += t;
+    }
+    letra(256); if (nb) o.push(ac & 255);
+    return Uint8Array.from(o);
+  }
+  function expande(b, max) { // só o que compacta() produz; qualquer outra coisa é recusada
+    let o = new Uint8Array(Math.max(1024, b.length * 4)), n = 0, i = 0, ac = 0, nb = 0;
+    const bits = (q) => { while (nb < q) { if (i >= b.length) throw new Error('fim antes da hora'); ac |= b[i++] << nb; nb += 8; } const v = ac & ((1 << q) - 1); ac >>>= q; nb -= q; return v; };
+    const cabe = (q) => { if (n + q > max) throw new Error('grande demais'); if (n + q > o.length) { const p = new Uint8Array(Math.min(max, Math.max(o.length * 2, n + q))); p.set(o.subarray(0, n)); o = p; } };
+    if (bits(1) !== 1 || bits(2) !== 1) throw new Error('formato desconhecido');
+    for (;;) {
+      let v = 0; for (let k = 0; k < 7; k++) v = (v << 1) | bits(1);
+      let s; if (v < 24) s = 256 + v; else { v = (v << 1) | bits(1); if (v < 192) s = v - 48; else if (v < 200) s = 280 + v - 192; else s = 144 + ((v << 1) | bits(1)) - 400; }
+      if (s < 256) { cabe(1); o[n++] = s; continue; }
+      if (s === 256) return o.slice(0, n);
+      if (s > 285) throw new Error('repetição inválida');
+      const t = BASE_T[s - 257] + bits(EXTRA_T[s - 257]); let c = 0; for (let k = 0; k < 5; k++) c = (c << 1) | bits(1);
+      if (c > 29) throw new Error('distância inválida');
+      const d = BASE_D[c] + bits(EXTRA_D[c]); if (d > n) throw new Error('distância inválida');
+      cabe(t); for (let k = 0; k < t; k++, n++) o[n] = o[n - d];
+    }
+  }
+
+  // ------------------------------------------------------------ assinatura Schnorr (secp256k1, BIP-340)
+  // Os servidores só aceitam trocar um salvamento por outro se quem pede provar que é a mesma conta
+  let E = null; // montado na primeira vez: BigInt não existe em navegador muito antigo
+  function curva() {
+    if (E) return E;
+    const B = BigInt, u = B(1), z = B(0), d2 = B(2), d3 = B(3), d8 = B(8), P = (u << B(256)) - (u << B(32)) - B(977), N = B('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
+    const G0 = [B('0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798'), B('0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8')];
+    const m = (a, q) => { const r = a % (q || P); return r < z ? r + (q || P) : r; };
+    const inv = (a, q) => { let x = m(a, q), y = q, r = u, s = z; while (x > u) { const k = y / x; [x, y] = [y - k * x, x]; [r, s] = [s - k * r, r]; } return m(r, q); };
+    // pontos em coordenadas de Jacobi: [X, Y, Z], e null é o infinito
+    const dobra = (p) => { if (!p) return null; const [X, Y, Z] = p, a = m(X * X), b = m(Y * Y), c = m(b * b), d = m(d2 * ((X + b) * (X + b) - a - c)), e = d3 * a, x = m(e * e - d2 * d); return [x, m(e * (d - x) - d8 * c), m(d2 * Y * Z)]; };
+    const soma = (p, q) => { // q em coordenadas comuns
+      if (!p) return [q[0], q[1], u];
+      const [X, Y, Z] = p, zz = m(Z * Z), a = m(q[0] * zz - X), r = m(q[1] * zz * Z - Y);
+      if (a === z) return r === z ? dobra(p) : null;
+      const h = m(a * a), i = m(a * h), v = m(X * h), x = m(r * r - i - d2 * v); return [x, m(r * (v - x) - Y * i), m(Z * a)];
+    };
+    const vezes = (k) => { let p = null; for (let i = 255; i >= 0; i--) { p = dobra(p); if ((k >> B(i)) & u) p = soma(p, G0); } const zi = inv(p[2], P), z2 = m(zi * zi); return [m(p[0] * z2), m(p[1] * z2 * zi)]; };
+    return (E = { N, z, u, vezes, m, num: (b) => B('0x' + hex(b)), bytes: (v) => deHex(v.toString(16).padStart(64, '0')) });
+  }
+  const etiqueta = (nome, ...l) => { const t = sha256(deTexto(nome)); return sha256(junta(t, t, ...l)); };
+  function publica(sk) { const e = curva(), d = e.num(sk); if (d === e.z || d >= e.N) throw new Error('chave inválida'); return e.bytes(e.vezes(d)[0]); }
+  function assina(msg, sk, aux) {
+    const e = curva(); let d = e.num(sk); const p = e.vezes(d); if (p[1] & e.u) d = e.N - d;
+    const px = e.bytes(p[0]), db = e.bytes(d), a = etiqueta('BIP0340/aux', aux || sorteio(32)), t = db.map((v, i) => v ^ a[i]);
+    let k = e.m(e.num(etiqueta('BIP0340/nonce', t, px, msg)), e.N); if (k === e.z) throw new Error('tente de novo');
+    const r = e.vezes(k); if (r[1] & e.u) k = e.N - k;
+    const rx = e.bytes(r[0]), c = e.m(e.num(etiqueta('BIP0340/challenge', rx, px, msg)), e.N);
+    return junta(rx, e.bytes(e.m(k + c * d, e.N)));
+  }
+
+  return { deTexto, paraTexto, junta, hex, deHex, paraB64, deB64, sorteio, sha256, hmac, pbkdf2, chacha, lacra, abre, compacta, expande, publica, assina, tem: () => typeof BigInt === 'function' && typeof crypto !== 'undefined' && !!crypto.getRandomValues };
+})();
+G.S.Cifra = Cifra;
+
+// ==== 31-conta-cofre.js ====
+// =====================================================================
+//  ELDORIA · conta — onde as cópias ficam guardadas
+//  Dois cofres, com o mesmo jeito de usar:
+//   · rede: servidores públicos da rede Nostr, que guardam dados de
+//     aplicativos sem cadastro e sem custo. Cada gravação vai lacrada
+//     (31-conta-cifra.js) para todos eles. Se alguns falharem ou
+//     esquecerem, os outros têm, e o jogo repõe o que faltar.
+//   · claude: no link publicado no Claude, a área particular que cada
+//     pessoa tem dentro da própria página.
+//  Um registro é { v: 1, k: espaço, vv: versão, at: quando, ap: { id, n }
+//  (o aparelho que gravou), d: o salvamento em texto, ou null se foi
+//  apagado }. A versão conta quantas vezes cada aparelho mexeu: assim se
+//  sabe se uma cópia veio depois da outra ou se as duas mudaram ao mesmo
+//  tempo, sem depender do relógio de ninguém.
+//  O cofre avisa por: chegou(registro) e mudou(). Não toca no DOM.
+// =====================================================================
+const Cofre = (() => {
+  const Cf = G.S.Cifra;
+  const PUBLICOS = Object.freeze(['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub', 'wss://relay.nostr.net', 'wss://purplerelay.com', 'wss://relay.ditto.pub']);
+  const VOLTAS = 120000, TIPO = 30078, DIA = 86400, MAX = 400000, VIVOS = 2, PISO = 1798000000; // PISO: dezembro de 2026, para relógios parados no passado
+  const cfg = { agora: () => Date.now(), ws: null, reles: G.RELES || null, ronda: 150000 };
+  const chaveV = (vv) => Object.keys(vv).sort().map((a) => a + vv[a]).join('-');
+  // 0: iguais · 1: a é mais nova · -1: b é mais nova · 2: cada uma seguiu o seu caminho
+  function compara(a, b) { let ma = false, mb = false; for (const k in Object.assign({}, a, b)) { const x = a[k] | 0, y = b[k] | 0; if (x > y) ma = true; if (y > x) mb = true; } return ma && mb ? 2 : ma ? 1 : mb ? -1 : 0; }
+  const ESPACO = /^(auto|[1-3]|on[1-9]|g[0-9a-z]{4,60}|perfil)$/;
+  // o que chega só vale se tiver a forma certa
+  function confere(r) {
+    if (!r || typeof r !== 'object' || !Number.isInteger(r.v) || typeof r.k !== 'string' || !ESPACO.test(r.k) || !r.vv || typeof r.vv !== 'object') return null;
+    const vv = {}, l = Object.keys(r.vv); if (!l.length || l.length > 200) return null;
+    for (const a of l) { if (!/^[a-z0-9]{8}$/.test(a) || !Number.isInteger(r.vv[a]) || r.vv[a] < 1) return null; vv[a] = r.vv[a]; }
+    if (r.d !== null && typeof r.d !== 'string') return null;
+    const ap = r.ap || {}; return { v: r.v, k: r.k, vv, at: Number.isFinite(r.at) ? r.at : 0, ap: { id: String(ap.id || '').slice(0, 8), n: String(ap.n || 'outro aparelho').slice(0, 40) }, d: r.d };
+  }
+
+  // ------------------------------------------------------------ chaves da conta
+  // tudo sai do código: quem o tem refaz as mesmas chaves em qualquer aparelho
+  function daMestra(m) {
+    const f = (n) => Cf.hmac(m, Cf.deTexto(n)), assina = f('assinatura');
+    return { mestra: Cf.hex(m), cifra: f('cifra'), nomes: f('nomes'), assina, publica: Cf.hex(Cf.publica(assina)) };
+  }
+  async function doCodigo(cod) {
+    const s = Cf.deTexto(cod), sal = Cf.deTexto('eldoria/conta/1'); let m = null;
+    try { const c = crypto.subtle, k = await c.importKey('raw', s, 'PBKDF2', false, ['deriveBits']); m = new Uint8Array(await c.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: VOLTAS }, k, 256)); } catch (e) {} // fora de https o navegador não oferece a conta pronta
+    return daMestra(m || Cf.pbkdf2(s, sal, VOLTAS));
+  }
+
+  // ------------------------------------------------------------ rede
+  function rede(ch, g) {
+    const atual = new Map();  // espaço → { vk, reg, ev }: a versão que todos os servidores deveriam ter
+    const brutos = new Map(); // espaço → { vk, ev }: o último recado visto, para repassar sem refazer
+    const vistos = new Map(), nomes = new Map();
+    let fechado = false, atraso = 0, nSub = 0, primeiro = 0, tRonda = 0;
+    const t = () => cfg.agora(), seg = () => Math.floor(t() / 1000);
+    const nomeDe = (k) => { let n = nomes.get(k); if (!n) nomes.set(k, (n = Cf.hex(Cf.hmac(ch.nomes, Cf.deTexto(k))).slice(0, 32))); return n; }; // o servidor vê só um número sem sentido
+
+    // depois: o recado tem de ser mais novo que o que o servidor já tem deste espaço, senão ele não troca
+    function monta(k, a, depois) {
+      const n = nomeDe(k), ev = { pubkey: ch.publica, created_at: Math.max(PISO, seg() - atraso, depois + 1), kind: TIPO, tags: [['d', n]], content: Cf.paraB64(Cf.lacra(ch.cifra, Cf.compacta(Cf.deTexto(JSON.stringify(a.reg))), n)) };
+      const id = Cf.sha256(Cf.deTexto(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])));
+      ev.id = Cf.hex(id); ev.sig = Cf.hex(Cf.assina(id, ch.assina)); vistos.set(ev.id, { k, vk: a.vk, vv: a.reg.vv }); a.ev = ev;
+      return ev;
+    }
+    function abre(ev) {
+      if (!ev || ev.pubkey !== ch.publica || ev.kind !== TIPO || typeof ev.id !== 'string' || typeof ev.content !== 'string' || ev.content.length > MAX || !Number.isInteger(ev.created_at) || !Array.isArray(ev.tags)) return null;
+      if (vistos.has(ev.id)) return vistos.get(ev.id);
+      let q = null;
+      try {
+        const n = (ev.tags.find((x) => x[0] === 'd') || [])[1], b = Cf.abre(ch.cifra, Cf.deB64(ev.content), n), reg = b && confere(JSON.parse(Cf.paraTexto(Cf.expande(b, 4e6))));
+        if (reg && nomeDe(reg.k) === n) { q = { k: reg.k, vk: chaveV(reg.vv), vv: reg.vv, reg }; const v = brutos.get(q.k); if (!v || v.ev.created_at < ev.created_at) brutos.set(q.k, { vk: q.vk, ev }); }
+      } catch (e) {}
+      if (vistos.size > 3000) vistos.clear();
+      vistos.set(ev.id, q); return q;
+    }
+
+    function rele(url) {
+      const r = { url, ws: null, ligado: false, lido: false, lendo: 0, quer: false, calou: 0, fora: 0, tem: new Map(), c: new Map(), espera: new Map(), negou: new Map(), falhas: 0, maior: 0, teima: 0, tOuviu: 0, ping: 0, tLeu: 0 };
+      let sub = '', tVolta = 0, tMudo = 0;
+      r.manda = (m) => { if (!r.ws || r.ws.readyState !== 1) return false; try { r.ws.send(JSON.stringify(m)); return true; } catch (e) { return false; } };
+      r.abre = () => {
+        if (fechado || r.ws) return; clearTimeout(tVolta);
+        let w; try { w = cfg.ws ? cfg.ws(url) : new WebSocket(url); } catch (e) { r.cai(); return; }
+        r.ws = w; tMudo = setTimeout(() => { if (r.ws === w && !r.ligado) r.cai(); }, 12000);
+        w.onopen = () => { if (r.ws !== w) return; clearTimeout(tMudo); r.ligado = true; r.le(); g.mudou(); };
+        w.onmessage = (e) => { if (r.ws === w && typeof e.data === 'string') { r.tOuviu = t(); r.ping = 0; trata(e.data); } };
+        w.onclose = () => { if (r.ws === w) r.cai(); };
+        w.onerror = () => {};
+      };
+      r.cai = (ja) => {
+        const w = r.ws; r.ws = null; r.ligado = r.quer = false; r.lendo = r.ping = 0; r.espera.clear(); clearTimeout(tMudo); clearTimeout(tVolta);
+        if (w) { w.onopen = w.onmessage = w.onclose = null; try { w.close(); } catch (e) {} }
+        if (fechado) return;
+        if (ja) { r.falhas = 0; r.abre(); } else { r.falhas++; tVolta = setTimeout(r.abre, Math.max(r.lido ? 0 : r.fora - t(), Math.min(60000, 1500 * 2 ** Math.min(r.falhas - 1, 6)) * (0.75 + Math.random() * 0.5))); }
+        vigia(); g.mudou();
+      };
+      // Pede o que há desta conta. Dois servidores são lidos por inteiro e depois avisam das novidades (ouvir todos gastaria internet à toa).
+      // Aos outros, da segunda vez na mesma visita, basta perguntar o que é recente
+      r.le = () => {
+        if (!r.ligado) return;
+        if (!r.quer && !r.calou && vagas()) r.quer = true;
+        const f = { authors: [ch.publica], kinds: [TIPO] }; if (!r.lido || r.quer || atraso) r.tem.clear(); else f.since = Math.min(r.maior || seg(), seg()) - 2 * DIA;
+        if (sub) r.manda(['CLOSE', sub]);
+        sub = 'e' + ++nSub; r.lendo = t(); r.manda(['REQ', sub, f]);
+        clearTimeout(tMudo); tMudo = setTimeout(() => { if (r.lendo) r.cai(); }, 15000);
+      };
+      function trata(txt) {
+        let m; try { m = JSON.parse(txt); } catch (e) { return; } if (!Array.isArray(m)) return;
+        if (m[0] === 'EVENT') {
+          const ev = m[2], q = abre(ev); if (!q) return;
+          if (ev.created_at >= (r.c.get(q.k) || 0)) { r.c.set(q.k, ev.created_at); r.tem.set(q.k, q); r.maior = Math.max(r.maior, ev.created_at); }
+          if (q.reg) { const reg = q.reg; q.reg = null; g.chegou(reg); }
+          if (!r.lendo) g.mudou();
+        } else if (m[0] === 'EOSE' && m[1] === 'p') r.manda(['CLOSE', 'p']);
+        else if (m[0] === 'EOSE' && m[1] === sub) {
+          clearTimeout(tMudo); r.lido = true; r.tLeu = t(); r.lendo = 0; r.falhas = 0; if (!primeiro) primeiro = t();
+          if (!r.quer) { r.manda(['CLOSE', sub]); sub = ''; vigia(); }
+          g.mudou(); espalha();
+        } else if (m[0] === 'OK') {
+          const e = r.espera.get(m[1]), msg = String(m[3] || ''), sim = m[2] === true || /^duplicate/.test(msg); if (!e) return; r.espera.delete(m[1]);
+          if (sim) { r.negou.delete(e.k); if (e.c >= (r.c.get(e.k) || 0)) { r.c.set(e.k, e.c); r.tem.set(e.k, e); r.maior = Math.max(r.maior, e.c); } g.mudou(); }
+          else if (/newer|replaced/i.test(msg)) { if (++r.teima > 4) { r.teima = 0; r.fora = t() + 600000; } r.lido = false; r.le(); } // o servidor tem algo que ainda não vi
+          else if (/future|created_at|timestamp|too far/i.test(msg) && (e.a !== atraso || atraso < 6e7)) { if (e.a === atraso) atraso = atraso ? atraso * 2 : 900; const a = atual.get(e.k); if (a) a.ev = null; } // relógio deste aparelho adiantado: procura um tanto que baste
+          else if (/rate|slow|too many|busy/i.test(msg)) r.fora = t() + 30000;
+          else { const n = (r.negou.get(e.k) || { n: 0 }).n + 1; r.negou.set(e.k, { n, ate: t() + 300000 * 2 ** Math.min(n, 6) }); g.mudou(); } // não quis: tenta de novo daqui a 10 minutos, depois 20...
+          espalha();
+        } else if (m[0] === 'CLOSED' && m[1] === sub) { sub = ''; if (r.lendo) { r.fora = t() + 300000; r.falhas += 3; r.cai(); } else { r.quer = false; r.calou = t(); vigia(); } }
+      }
+      r.fim = () => { clearTimeout(tVolta); clearTimeout(tMudo); const w = r.ws; r.ws = null; r.ligado = false; if (w) { w.onopen = w.onmessage = w.onclose = null; try { w.close(); } catch (e) {} } };
+      return r;
+    }
+    const vagas = () => R.filter((q) => q.quer).length < VIVOS;
+    function vigia() { if (fechado || !vagas()) return; const o = R.find((q) => q.ligado && q.lido && !q.lendo && !q.quer && !q.calou && q.fora < t()); if (o) o.le(); }
+    const nega = (r, k) => { const q = r.negou.get(k); return !!q && q.ate > t(); };
+    // manda a versão certa a cada servidor que não a tem. Só escreve depois de ler: assim nunca passa por cima de algo que não viu
+    function espalha() {
+      const a0 = t(); if (fechado) return;
+      // algum servidor mostrou deste espaço algo mais novo, ou de outro caminho? Então espera: primeiro a conta junta os dois
+      const solto = new Set(); for (const [k, a] of atual) if (!R.some((q) => { const x = q.tem.get(k), c = x ? compara(a.reg.vv, x.vv) : 0; return c === -1 || c === 2; })) solto.add(k);
+      for (const r of R) {
+        if (!r.ligado || !r.lido || r.lendo || r.fora > a0) continue;
+        // o que foi apagado vai por último: o que havia ali costuma ter mudado de espaço, e o novo lugar tem de chegar antes
+        const l = [...atual], cheios = l.filter(([, a]) => a.reg.d !== null), falta = cheios.some(([k, a]) => (r.tem.get(k) || {}).vk !== a.vk && !nega(r, k));
+        for (const [k, a] of falta ? cheios : l) {
+          if (r.espera.size >= 4) break;
+          const la = r.tem.get(k); if (!solto.has(k) || (la && la.vk === a.vk) || nega(r, k) || [...r.espera.values()].some((e) => e.k === k && e.vk === a.vk)) continue;
+          const c = r.c.get(k) || 0, ev = a.ev && a.ev.created_at > c ? a.ev : monta(k, a, c);
+          if (!r.manda(['EVENT', ev])) { r.cai(); break; }
+          r.espera.set(ev.id, { k, vk: a.vk, vv: a.reg.vv, t: a0, a: atraso, c: ev.created_at });
+        }
+      }
+    }
+    const R = (cfg.reles || PUBLICOS).map(rele); R.forEach((r) => r.abre());
+    return {
+      tipo: 'rede', servidores: R, espalha,
+      poe(reg) { const vk = chaveV(reg.vv), a = atual.get(reg.k); if (a && a.vk === vk) { espalha(); return; } const b = brutos.get(reg.k); atual.set(reg.k, { vk, reg, ev: b && b.vk === vk ? b.ev : null }); espalha(); },
+      // está guardado quando três servidores têm a cópia (ou todos os que responderam, se forem menos)
+      tem(k, vk) { let n = 0, on = 0; for (const r of R) { const q = r.tem.get(k); if (q && q.vk === vk) n++; if (r.ligado && r.lido && !nega(r, k)) on++; } return n > 0 && n >= Math.min(3, on); },
+      recusado: (k) => R.some((r) => r.ligado && nega(r, k)) && !R.some((r) => r.ligado && r.lido && !nega(r, k)),
+      situacao: () => ({ total: R.length, ligados: R.filter((r) => r.ligado).length, lidos: R.filter((r) => r.lido).length, tenta: R.some((r) => !!r.ws || !r.falhas), primeiro }),
+      // três servidores já bastam para comparar, mas quem está no meio da resposta ganha mais um instante: pode ser o que tem a novidade
+      pronto() { const n = R.filter((r) => r.lido).length, d = t() - primeiro; return n > 0 && (n === R.length || (n >= 3 && (d > 1500 || !R.some((r) => r.lendo && !r.lido))) || d > 4000); },
+      // a página voltou a aparecer, ou a internet voltou
+      atualiza(forte) { for (const r of R) if (!r.ws || forte) r.cai(true); else if (r.ligado && !r.lendo) r.le(); },
+      // o disco daqui estava cheio e abriu lugar: tudo o que veio precisa ser visto de novo
+      denovo() { vistos.clear(); for (const r of R) { r.lido = false; r.cai(true); } },
+      // sem resposta: a ligação morreu calada. Quem só ouve pergunta qualquer coisa de vez em quando, para saber se ainda há alguém do outro lado
+      passo(escondido) {
+        const a = t();
+        for (const r of R) {
+          if ([...r.espera.values()].some((e) => a - e.t > 15000) || (r.ping && a - r.ping > 15000 && !escondido)) { r.cai(); continue; }
+          if (!escondido && r.quer && r.ligado && !r.lendo && !r.ping && a - r.tOuviu > 60000) { r.ping = a; r.manda(['REQ', 'p', { ids: ['0'.repeat(64)], limit: 1 }]); }
+        }
+        // Os dois que ele escuta podem ter parado de aceitar o que os outros aparelhos mandam. Por isso, de tempos em tempos, pergunta a mais um
+        if (!escondido && a - tRonda > cfg.ronda) { tRonda = a; const o = R.filter((r) => r.ligado && r.lido && !r.lendo && !r.quer && r.fora < a).sort((x, y) => x.tLeu - y.tLeu)[0]; if (o && a - o.tLeu > cfg.ronda) o.le(); }
+        espalha();
+      },
+      fecha() { fechado = true; R.forEach((r) => r.fim()); },
+    };
+  }
+
+  // ------------------------------------------------------------ claude
+  function claude(db, uid, g) {
+    const atual = new Map(), tem = new Map(), indo = new Set(), pausa = new Map(), col = db.collection('data/users/' + uid);
+    let lido = false, erro = '', vivo = true, escreveu = false, solta = null;
+    const le = (x) => { try { return x && x.v === 1 ? confere({ v: 1, k: x.k, vv: x.vv, at: x.at, ap: x.ap, d: x.z == null ? null : Cf.paraTexto(Cf.expande(Cf.deB64(x.z), 4e6)) }) : null; } catch (e) { return null; } };
+    const ouve = () => { solta = col.onSnapshot((s) => {
+      if (!vivo) return;
+      for (const m of s.docChanges()) {
+        const r = le(m.doc.data()); if (!r || m.doc.id !== 's-' + r.k) continue;
+        if (m.type === 'removed') { tem.delete(r.k); continue; }
+        if (!(m.doc.metadata && m.doc.metadata.hasPendingWrites)) tem.set(r.k, { vk: chaveV(r.vv), vv: r.vv });
+        g.chegou(r);
+      }
+      if (!s.metadata.fromCache) lido = true;
+      g.mudou(); espalha();
+    }, (e) => { erro = (e && e.code) || 'unavailable'; g.mudou(); if (erro === 'unavailable') setTimeout(() => { if (vivo) { erro = ''; ouve(); } }, 20000); }); };
+    function espalha() {
+      if (!lido || erro || !vivo) return;
+      for (const [k, a] of atual) {
+        if (indo.size >= 3) break;
+        const la = tem.get(k); if ((la && compara(a.reg.vv, la.vv) !== 1) || indo.has(k) || (pausa.get(k) || 0) > cfg.agora()) continue;
+        indo.add(k); const q = a.reg;
+        let p; try { p = col.doc('s-' + k).set({ v: 1, k, vv: q.vv, at: q.at, ap: q.ap, z: q.d === null ? null : Cf.paraB64(Cf.compacta(Cf.deTexto(q.d))) }); } catch (e) { p = Promise.reject(e); }
+        p.then(() => { indo.delete(k); escreveu = true; tem.set(k, { vk: a.vk, vv: q.vv }); g.mudou(); espalha(); }, (e) => {
+          const c = (e && e.code) || 'unavailable'; indo.delete(k);
+          if (c === 'invalid_argument') { if (escreveu) atual.delete(k); else erro = 'leitura'; } // quem só pode olhar esta página não grava nada nela
+          else if (c === 'quota_exceeded') erro = 'cheio'; else if (c === 'unavailable' || c === 'resource_exhausted') pausa.set(k, cfg.agora() + 4000 + Math.random() * 6000); else erro = c;
+          g.mudou();
+        });
+      }
+    }
+    ouve();
+    return {
+      tipo: 'claude', espalha, get erro() { return erro; },
+      poe(reg) { const vk = chaveV(reg.vv), a = atual.get(reg.k); if (!a || a.vk !== vk) atual.set(reg.k, { vk, reg }); espalha(); },
+      tem: (k, vk) => { const q = tem.get(k); return !!q && q.vk === vk; },
+      recusado: () => false,
+      situacao: () => ({ total: 1, ligados: erro ? 0 : lido ? 1 : 0, lidos: lido ? 1 : 0, tenta: !erro, primeiro: 0 }),
+      pronto: () => lido, atualiza() {}, passo: () => espalha(), denovo() { solta && solta(); ouve(); },
+      fecha() { vivo = false; try { solta && solta(); } catch (e) {} },
+    };
+  }
+  return { cfg, PUBLICOS, ESPACO, chaveV, compara, confere, daMestra, doCodigo, rede, claude };
+})();
+G.S.Cofre = Cofre;
+
+// ==== 31-conta.js ====
+// =====================================================================
+//  ELDORIA · conta — os mesmos jogos em todos os aparelhos
+//  Cada espaço de salvamento (automático, 1 a 3, guardados e personagens
+//  online) tem uma cópia no cofre (31-conta-cofre.js). Regras:
+//   · o jogo continua salvando neste aparelho primeiro, com ou sem
+//     internet; a conta leva a cópia quando dá;
+//   · nada some: se dois aparelhos mudaram o mesmo espaço, o que foi mais
+//     longe fica nele e o outro vai para os Guardados (ou, no online, para
+//     outro espaço de personagem). Vale também para entrar numa conta num
+//     aparelho que já tinha jogos;
+//   · um computador esquecido ligado não atrapalha: gravação em que só o
+//     relógio andou, ou que ninguém provocou, não conta como mudança.
+//  Não toca no DOM além de ouvir se há alguém mexendo.
+// =====================================================================
+const Conta = (() => {
+  const Cf = G.S.Cifra, Sv = G.S.Save, Co = G.S.Cofre;
+  const LOGIN = 'eldoria.conta', compara = Co.compara;
+  const cfg = { gente: null, tipo: null };
+  // fase: 'fora' (sem conta) · 'procurando' (esperando o Claude responder) · 'lendo' (primeira leitura do cofre) · 'viva'
+  const N = { conta: null, cofre: null, g: null, fase: 'fora', sem: '', lote: null, desde: 0, falta: 0, presas: 0, outro: null, visto: {}, quando: {}, posto: {}, tPoe: {}, disse: {}, fechados: new Set(), sumiram: new Set(), velho: false, mexendo: false, tGente: 0, vez: 0, cheio: false, relogio: null, res: null, quieta: false };
+  const agora = () => Co.cfg.agora(), rnd = (n) => { const b = Cf.sorteio(n); let s = ''; for (const v of b) s += 'abcdefghijkmnpqrstuvwxyz23456789'[v & 31]; return s; };
+
+  // ------------------------------------------------------------ código
+  // sem letras e números que se confundem (O e 0, I e 1, B e 8...). O último sinal confere os outros: uma letra trocada é percebida na hora
+  const ALFA = '3479ACDEFHJKMNPQRTWXY', PESO = [1, 2, 4, 5, 10, 11, 13, 17, 19, 20, 16, 8, 10, 11, 13], TAM = 16;
+  const digito = (s) => { let n = 0; for (let i = 0; i < TAM - 1; i++) n += ALFA.indexOf(s[i]) * PESO[i]; return ALFA[n % 21]; };
+  function novoCodigo() { let s = ''; while (s.length < TAM - 1) for (const v of Cf.sorteio(32)) if (v < 252 && s.length < TAM - 1) s += ALFA[v % 21]; return s + digito(s); }
+  const mostra = (c) => (c || '').replace(/(.{4})(?=.)/g, '$1-');
+  // aceita com ou sem traços, em minúsculas, ou no meio de uma mensagem colada
+  function limpa(t) {
+    t = String(t || '').toUpperCase(); const L = '[' + ALFA + ']{4}', m = new RegExp('(?:^|[^A-Z0-9])((?:' + L + '[^A-Z0-9]{0,3}){3}' + L + ')(?![A-Z0-9])').exec(t);
+    return (m ? m[1] : t).replace(new RegExp('[^' + ALFA + ']', 'g'), '').slice(0, TAM);
+  }
+  const certo = (c) => c.length === TAM && digito(c) === c[TAM - 1];
+
+  // ------------------------------------------------------------ aparelhos
+  function meuTipo() {
+    if (cfg.tipo) return cfg.tipo; const n = typeof navigator === 'undefined' ? {} : navigator, u = n.userAgent || '';
+    if (/iPhone|iPod/.test(u)) return 'iPhone'; if (/iPad/.test(u) || (/Macintosh/.test(u) && n.maxTouchPoints > 1)) return 'iPad';
+    return /Android/.test(u) && !/Mobile/.test(u) ? 'tablet' : /Android|Mobile/.test(u) ? 'celular' : 'computador';
+  }
+  // o aparelho visto daqui: "do celular", "em outro computador"
+  function onde(ap, com) { const outro = !ap || !ap.n || ap.n === meuTipo() || ap.n === 'outro aparelho', n = outro ? 'outro ' + ((ap && ap.n) || 'aparelho').replace(/^outro /, '') : ap.n; return com === 'de' ? (outro ? 'de ' : 'do ') + n : com === 'em' ? (outro ? 'em ' : 'no ') + n : n; }
+
+  // ------------------------------------------------------------ espaços deste aparelho
+  const chaveDe = (k) => (k.startsWith('on') ? 'eldoria.online.' + k.slice(2) : Sv.KEY + k);
+  const daChave = (c) => { const m = /^eldoria\.(save|online)\.(.+)$/.exec(c); return m ? (m[1] === 'online' ? 'on' : '') + m[2] : ''; };
+  const locais = () => Sv.chaves('eldoria.').map(daChave).filter((k) => Co.ESPACO.test(k));
+  const vivo = (k) => k === 'auto' || k.startsWith('on'); // muda o tempo todo enquanto se joga
+  const doTexto = (k, t) => { const d = Sv.deTexto(t); return d && !!d.st.online === k.startsWith('on') ? d : null; };
+  const le = (k) => { const t = Sv.lsGet(chaveDe(k)); return t ? doTexto(k, t) : null; };
+  // marca do conteúdo, sem o relógio e sem a linhagem
+  const curta = (s) => Cf.hex(Cf.sha256(Cf.deTexto(s))).slice(0, 16);
+  const marca = (st) => curta(JSON.stringify(Object.assign({}, st, { time: 0, li: 0 }))), linha = (st) => curta(st.av + JSON.stringify(st.li));
+
+  // ------------------------------------------------------------ o que se sabe de cada espaço
+  // m.s[espaço] = { vv: versão, sig: marca do conteúdo (null: apagado), lin: marca da linhagem, org e on: aparelho que gravou, at, em: quando mudou aqui,
+  // env: 1 se já está no cofre }. É relido a cada uso: outra aba pode ter mexido
+  function leM() { let m = null; try { m = JSON.parse(Sv.lsGet(LOGIN + '.' + N.conta.id)); } catch (e) {} return m && m.v === 1 && /^[a-z0-9]{8}$/.test(m.eu) && m.s ? m : { v: 1, eu: rnd(8), s: {}, em: 0 }; }
+  function gravaM(m) { conta(m); Sv.lsSet(LOGIN + '.' + N.conta.id, JSON.stringify(m)); }
+  const conta = (m) => { N.falta = N.presas = 0; for (const k in m.s) if (!m.s[k].env && !N.fechados.has(k)) { N.falta++; if (N.cofre && N.cofre.recusado(k)) N.presas++; } };
+  const junta = (a, b) => { const o = Object.assign({}, a); for (const k in b) o[k] = Math.max(o[k] | 0, b[k]); return o; };
+  const sobe = (vv, eu) => Object.assign({}, vv, { [eu]: ((vv || {})[eu] | 0) + 1 });
+  const gente = (desde) => (cfg.gente ? cfg.gente(desde) : N.tGente >= desde), houveGente = (r) => gente(r.em || 0);
+  Sv.gente = gente;
+  // O conteúdo daqui mudou desde a última vez? Então é uma versão nova, a não ser que o jogo tenha andado sozinho: mesma linhagem e ninguém
+  // mexendo. sempre: não pergunta se havia alguém mexendo
+  function confere(k, m, sempre, ap) {
+    const d = le(k), r = m.s[k]; if (!d) return null;
+    const sig = marca(d.st), lin = linha(d.st); if (r && r.sig === sig) return r;
+    if (r && r.sig && r.lin === lin && !sempre && !houveGente(r)) { r.sig = sig; return r; }
+    return (m.s[k] = { vv: sobe(r && r.vv, m.eu), sig, lin, org: m.eu, on: (ap && ap.n) || meuTipo(), at: d.at, em: agora(), env: 0 });
+  }
+  function registro(k, m) {
+    const r = m.s[k], ap = { id: r.org, n: r.on };
+    if (k === 'perfil') return { v: 1, k, vv: r.vv, at: r.at, ap, d: '{}' };
+    const d = r.sig === null ? null : Sv.lsGet(chaveDe(k)); return r.sig !== null && !d ? null : { v: 1, k, vv: r.vv, at: r.at, ap, d };
+  }
+
+  // ------------------------------------------------------------ juntar o que veio com o que há aqui
+  const mexe = (f) => { const a = N.mexendo; N.mexendo = true; try { return f(); } finally { N.mexendo = a; } };
+  // o registro toma o espaço dele neste aparelho. vv: a versão que passa a valer, se não for a do próprio registro. salvo: o que estava aqui já tem cópia
+  function aplica(R, d, m, vv, salvo) {
+    const k = R.k, c = chaveDe(k), base = { vv: vv || R.vv, org: R.ap.id, on: R.ap.n, at: R.at, em: agora(), env: vv ? 0 : 1 };
+    if (!d) { mexe(() => { Sv.lsDel(c); if (vivo(k)) Sv.lsDel(c + Sv.ANTES); }); m.s[k] = Object.assign(base, { sig: null }); return true; }
+    // o que só existe aqui não é trocado sem cópia: outra aventura vai para os Guardados, como sempre, e outro caminho da mesma também
+    const a = k === 'auto' && !salvo && le(k), de = { n: (m.s.auto || {}).on };
+    const copia = !a || Sv.tem(d, a) ? 'ja' : mexe(() => (a.st.av !== d.st.av ? Sv.guardaAuto(d) : Sv.contido(a, c) ? 'ja' : Sv.separa(a)));
+    if (!copia || !mexe(() => (vivo(k) ? Sv.grava(c, d, true) : Sv.guardou(c, R.d, true)))) { N.cheio = true; N.fechados.add(k); return false; }
+    if (copia !== 'ja') confere(copia, m, true, de);
+    m.s[k] = Object.assign(base, { sig: marca(d.st), lin: linha(d.st) }); N.fechados.delete(k); return true;
+  }
+  // Um lugar para quem perdeu o seu (d, para v). Devolve o espaço da cópia, 'ja' se outro espaço já contém tudo o que há em d, ou '' se não coube
+  function outroLugar(k, d, v, m, ap) {
+    if (locais().some((q) => { const o = q !== k && q.startsWith('on') === k.startsWith('on') && le(q); return o && Sv.tem(o, d); })) return 'ja';
+    let s;
+    if (k.startsWith('on')) s = ['on1', 'on2', 'on3', 'on4', 'on5', 'on6', 'on7', 'on8', 'on9'].find((q) => !Sv.lsGet(chaveDe(q)) && !(m.s[q] && m.s[q].sig));
+    else { const g = 'g' + d.st.av, x = le(g); s = k === 'auto' && v.st.av !== d.st.av && (!x || Sv.tem(d, x)) ? g : Sv.nomeCopia(d); }
+    if (!s || !mexe(() => Sv.guardou(chaveDe(s), JSON.stringify(d), true))) return '';
+    confere(s, m, true, ap); N.quando[s] = 0; return s;
+  }
+  // os dois lados mudaram sem saber um do outro
+  function resolve(R, dR, m, res) {
+    const k = R.k, L = m.s[k], vv = junta(L.vv, R.vv), dL = L.sig ? le(k) : null; N.quando[k] = 0; // o resultado vai para a conta sem esperar a vez
+    const fica = () => { L.vv = vv; L.env = 0; };
+    if (!dR) return fica();                                 // apagado lá e mexido aqui: fica
+    if (!dL) { aplica(R, dR, m, vv); return; }              // apagado aqui e mexido lá: volta
+    const sL = marca(dL.st), sR = marca(dR.st); if (sL === sR) return fica(); // é a mesma coisa
+    // Uma é continuação da outra? Então vale a que veio depois. Senão, vale a que foi mais longe, e a outra ganha uma cópia. A conta tem de
+    // dar o mesmo resultado nos dois aparelhos, que podem estar fazendo isto ao mesmo tempo
+    const la = Sv.tem(dR, dL), aqui = Sv.tem(dL, dR), a = Sv.esforco(dL.st), b = Sv.esforco(dR.st), meu = la !== aqui ? aqui : a === b ? sL > sR : a > b;
+    if (!la && !aqui) {
+      const s = outroLugar(k, meu ? dR : dL, meu ? dL : dR, m, meu ? R.ap : { n: L.on });
+      if (!s) { N.cheio = true; N.fechados.add(k); return; } // sem lugar para a cópia: não mexe em nada, e a conta guarda a outra versão
+      if (s !== 'ja') res.copias.push(s);
+    }
+    if (meu) fica(); else if (aplica(R, dR, m, vv, !la)) res.vieram.push(k);
+  }
+  function recebe(R, m, res, solto) {
+    const k = R.k, L = m.s[k];
+    if (R.v !== 1) { N.fechados.add(k); N.velho = true; return; } // gravado por uma versão mais nova do jogo: aqui não se mexe
+    if (k === 'perfil') { if (!L) m.s[k] = { vv: R.vv, sig: 'perfil', org: R.ap.id, on: R.ap.n, at: R.at, em: 0, env: 1 }; else if (compara(L.vv, R.vv) === -1) { L.vv = R.vv; L.env = 1; } else if (compara(L.vv, R.vv) === 2) { L.vv = junta(L.vv, R.vv); L.env = 0; } return; }
+    const d = R.d === null ? null : doTexto(k, R.d); if (R.d !== null && !d) { N.fechados.add(k); N.velho = true; return; }
+    const c = L ? compara(L.vv, R.vv) : -1, era = L && L.sig;
+    if (c === 2 || (c === 1 && solto)) resolve(R, d, m, res); else if (c === -1) { if (aplica(R, d, m) && d && m.s[k].sig !== era) res.vieram.push(k); }
+  }
+  // de várias versões do mesmo espaço, só as que nenhuma outra supera
+  const maiores = (l) => l.filter((r, i) => !l.some((q, j) => { const c = compara(q.vv, r.vv); return c === 1 || (c === 0 && j < i); }));
+  const nada = () => ({ vieram: [], foram: [], copias: [] });
+  // fim da primeira leitura: agora dá para comparar tudo
+  function une() {
+    memoria('auto'); if (G.st && G.st.online) memoria('on' + G.S.Online.slot);
+    const m = leM(), res = nada(), dificeis = [], la = new Set(N.lote.keys()); N.fechados.clear();
+    for (const k in m.s) if (m.s[k].sig && k !== 'perfil' && !le(k)) { if (N.sumiram.has(k)) apagou(k, m); else delete m.s[k]; } // sumiu daqui sem ninguém apagar: a conta devolve
+    N.sumiram.clear();
+    const solto = new Set(); // espaços regravados enquanto este aparelho estava fora da conta: o que há aqui não toma o lugar do que há lá
+    for (const k of locais()) { const r = m.s[k]; confere(k, m, true); if (r && m.s[k] !== r && /^(\d|on)/.test(k)) solto.add(k); if (m.s[k] && !la.has(k)) res.foram.push(k); }
+    vendo(m); // o que está na tela, se há jogo aberto, continua a partir do que está neste aparelho
+    for (const l of N.lote.values()) for (const R of maiores(l)) { const L = m.s[R.k], c = L ? compara(L.vv, R.vv) : -1; if (c === 2 || (c === 1 && solto.has(R.k))) dificeis.push(R); else recebe(R, m, res); }
+    for (const R of dificeis) recebe(R, m, res, solto.has(R.k)); // por último: as cópias precisam saber que espaços sobraram
+    if (!m.s.perfil) m.s.perfil = { vv: { [m.eu]: 1 }, sig: 'perfil', org: m.eu, on: meuTipo(), at: agora(), em: 0, env: 0 };
+    N.lote = null; N.fase = 'viva'; N.posto = {}; N.quando = {}; gravaM(m); manda(m, true); usa(m); N.res = res;
+    if (!N.quieta && res.vieram.length && !jogando()) aviso('Sua conta trouxe o que mudou em outro aparelho.');
+    if (!N.quieta && res.copias.length) aviso(AVISO_COPIA);
+    G.emit('conta'); return res;
+  }
+  // uma novidade chegou com o jogo aberto
+  function chegou(R) {
+    if (N.lote) { const l = N.lote.get(R.k); if (l) l.push(R); else N.lote.set(R.k, [R]); return; }
+    if (N.fase !== 'viva') return;
+    const c = (m) => { const L = m.s[R.k]; return L ? compara(L.vv, R.vv) : -1; };
+    let m = leM(); if (c(m) === 0 || c(m) === 1) return;
+    memoria(R.k); m = leM(); confere(R.k, m); const res = nada(), emJogo = jogando(); recebe(R, m, res); gravaM(m); usa(m); manda(m);
+    if (N.outro) {} else if (res.copias.length) aviso(AVISO_COPIA); else if (res.vieram.length && !emJogo && !(agora() - N.disse[R.k] < 600e3)) { N.disse[R.k] = agora(); aviso('Chegou da conta: ' + titulo(R.k) + ', ' + onde(R.ap, 'de') + '.'); } // o outro aparelho jogando manda novidade a cada minuto: um aviso basta
+    G.emit('conta');
+  }
+  const AVISO_COPIA = 'Dois aparelhos mudaram o mesmo jogo. As duas versões ficaram salvas.';
+  const aviso = (t) => G.notify && G.notify(t, '#5fd3c7', 'save');
+  function titulo(k) { const d = le(k); return d ? d.st.hero.name + ', nível ' + d.st.hero.lvl : 'um jogo'; }
+
+  // ------------------------------------------------------------ mandar para o cofre
+  function manda(m, ja) {
+    if (!N.cofre || N.fase !== 'viva') return;
+    const a = agora(); let mudou = false;
+    for (const k in m.s) {
+      const r = m.s[k], v = Co.chaveV(r.vv); if (N.fechados.has(k)) continue;
+      if (!r.env && N.cofre.tem(k, v)) { r.env = 1; mudou = true; }
+      if (N.posto[k] === v || (!r.env && !ja && (N.quando[k] || 0) > a)) continue;
+      const reg = registro(k, m); if (reg) { N.posto[k] = v; N.tPoe[k] = a; N.cofre.poe(reg); }
+    }
+    if (mudou) { if (!Object.values(m.s).some((r) => !r.env)) m.em = a; gravaM(m); } else conta(m);
+  }
+  // o jogo gravou ou apagou alguma coisa neste aparelho
+  const apagou = (k, m) => { const r = m.s[k]; if (r && r.sig) m.s[k] = Object.assign({}, r, { vv: sobe(r.vv, m.eu), sig: null, org: m.eu, on: meuTipo(), at: agora(), em: agora(), env: 0 }); };
+  Sv.aoGravar = (c) => {
+    const k = daChave(c), foi = Sv.lsGet(c) == null; if (N.mexendo || !Co.ESPACO.test(k)) return;
+    if (!N.conta) { if (N.fase === 'procurando') N.sumiram[foi ? 'add' : 'delete'](k); return; } // a conta ainda não respondeu: anota o que foi apagado enquanto isso
+    const m = leM(); if (foi) apagou(k, m); else confere(k, m, !vivo(k));
+    if (m.s[k]) { N.visto[k] = Co.chaveV(m.s[k].vv); N.fechados.delete(k); }
+    if (foi && N.cheio && N.cofre) { N.cheio = false; N.fechados.clear(); gravaM(m); N.cofre.denovo(); } // abriu lugar: o que não tinha cabido pode vir
+    N.quando[k] = vivo(k) && !foi ? Math.max(agora() + 1500, (N.tPoe[k] || 0) + ritmo()) : 0;
+    gravaM(m); manda(m);
+  };
+  // de quanto em quanto tempo, no máximo, o salvamento automático vai para a conta. No celular, mais espaçado: poupa internet e bateria
+  const ritmo = () => (N.conta.tipo === 'claude' || meuTipo() === 'computador' ? 45000 : 120000);
+  // agora, sem esperar a vez: a pessoa está saindo do jogo
+  function envia() { if (N.conta && N.fase === 'viva') { N.quando = {}; manda(leM(), true); } }
+
+  // ------------------------------------------------------------ o jogo aberto nesta página
+  const jogando = () => !!(G.st && G.scene && (G.st.online ? G.S.Online.slot : G.scene.has(G.SC.explore)));
+  // o que está na tela vai para o disco antes de comparar
+  function memoria(k) { if (!jogando()) return; if (G.st.online) { if (k === 'on' + G.S.Online.slot) G.S.Online.write(); } else if (k === 'auto' && G.guarda) G.guarda(0); }
+  // que versão esta página está continuando
+  function vendo(m) { N.visto = {}; if (G.st) for (const k of G.st.online ? ['on' + G.S.Online.slot] : ['auto', 'g' + G.st.av]) if (m.s[k]) N.visto[k] = Co.chaveV(m.s[k].vv); }
+  Sv.aoAbrir = () => { N.outro = null; if (N.conta) vendo(leM()); };
+  // alguém continuou este mesmo jogo em outro aparelho?
+  function usa(m) {
+    if (!N.conta || !jogando()) { N.outro = null; return; }
+    const st = G.st, passou = (k) => { const r = m.s[k]; return r && r.org !== m.eu && Co.chaveV(r.vv) !== N.visto[k] ? r : null; };
+    if (st.online) { const k = 'on' + G.S.Online.slot, r = passou(k); if (r) { N.visto[k] = Co.chaveV(r.vv); G.On.outroAparelho(onde({ n: r.on }, 'em'), !r.sig); } return; }
+    if (N.outro) { const d = le(N.outro.k); if (d && d.st.av === st.av && !Sv.tem({ st }, d)) { N.outro.d = d; return; } N.outro = null; } // enquanto espera a escolha, o outro aparelho pode ter seguido em frente
+    for (const k of ['auto', 'g' + st.av]) {
+      const r = passou(k), d = r && r.sig && le(k); if (!d || d.st.av !== st.av) continue;
+      if (Sv.tem({ st }, d)) { N.visto[k] = Co.chaveV(r.vv); continue; } // o que está na tela já é continuação daquilo
+      N.outro = { k, av: st.av, ap: { n: r.on }, d }; return;
+    }
+  }
+  // enquanto a pessoa não escolhe, o que ela faz aqui fica à parte (Save.aparte), e não por cima do que veio do outro aparelho
+  Sv.desvia = (d) => {
+    if (!N.conta || N.mexendo) return false;
+    usa(leM()); return !!N.outro && N.outro.av === d.st.av;
+  };
+  // continuar de lá: abre o que veio. O que se fez aqui depois disso, se houve algo, já está nos Guardados
+  function vai() { memoria('auto'); const o = N.outro; N.outro = null; return !!o && Sv.load(o.k); }
+  // ficar aqui: o que veio vai para os Guardados, e o jogo desta tela volta a ser o automático
+  function fica() {
+    const o = N.outro; if (!o) return false;
+    const d = le(o.k); if (d && !Sv.contido(d, chaveDe(o.k)) && !Sv.separa(d)) return false;
+    N.outro = null; if (o.k !== 'auto') Sv.lsDel(chaveDe(o.k));
+    const r = leM().s.auto; if (r) N.visto.auto = Co.chaveV(r.vv);
+    Sv.write('auto'); envia(); return true;
+  }
+
+  // ------------------------------------------------------------ entrar, criar e sair
+  const ganchos = () => { const g = { f: null, chegou: (r) => g.f && g.f.chegou(r), mudou: () => g.f && g.f.mudou() }; return g; };
+  function mudou() {
+    if (N.cofre && N.cofre.erro === 'leitura') { desliga(); N.sem = 'leitura'; return; } // quem só pode olhar a página não tem onde guardar
+    if (N.fase === 'lendo') { if (N.cofre && N.cofre.pronto()) une(); } else if (N.fase === 'viva') manda(leM());
+  }
+  function abreConta(c, cofre, g, lote) {
+    N.conta = c; N.cofre = cofre; N.g = g; g.f = { chegou, mudou }; N.lote = lote || new Map(); N.fase = 'lendo'; N.desde = agora(); N.cheio = N.velho = false; N.sem = ''; N.posto = {}; N.quando = {}; N.tPoe = {}; N.visto = {}; N.outro = null;
+    gravaM(leM()); if (!N.relogio) N.relogio = setInterval(passo, 3000);
+  }
+  let tPasso = 0;
+  function passo() {
+    if (!N.cofre) return; const a = agora(), esc = typeof document !== 'undefined' && document.hidden, dormiu = a - tPasso > 40000 && tPasso; tPasso = a;
+    if (dormiu && !esc) N.cofre.atualiza(true); else N.cofre.passo(esc); // o aparelho acordou: as ligações de antes já não valem
+    mudou(); if (N.fase === 'viva') usa(leM());
+  }
+  function desliga() { if (N.cofre) N.cofre.fecha(); if (N.g) N.g.f = null; clearInterval(N.relogio); tPasso = 0; Object.assign(N, { conta: null, cofre: null, g: null, fase: 'fora', lote: null, relogio: null, outro: null, falta: 0, res: null }); N.fechados.clear(); }
+  const guardaLogin = (cod, m) => Sv.lsSet(LOGIN, JSON.stringify({ v: 1, cod, m }));
+  const idDe = (ch) => ch.publica.slice(0, 12);
+  // conta nova: tudo o que já está neste aparelho vai para ela
+  async function cria() {
+    if (N.conta) return { ok: false, why: 'Este aparelho já está numa conta.' };
+    if (!Cf.tem()) return { ok: false, why: VELHO };
+    const vez = ++N.vez, cod = novoCodigo(), ch = await Co.doCodigo(cod); if (vez !== N.vez || N.conta) return { ok: false, why: '' };
+    const g = ganchos(); guardaLogin(cod, ch.mestra); abreConta({ tipo: 'codigo', cod, id: idDe(ch) }, Co.rede(ch, g), g); N.quieta = true; const res = une(); N.quieta = false;
+    return { ok: true, res };
+  }
+  const VELHO = 'Este navegador é antigo demais para usar a conta. Atualize o navegador e tente de novo.';
+  async function entra(txt) {
+    if (N.conta) return { ok: false, why: 'Este aparelho já está numa conta.' };
+    const cod = limpa(txt);
+    if (cod.length < TAM) return { ok: false, why: cod.length ? 'O código tem ' + TAM + ' letras e números. ' + (TAM - cod.length > 1 ? 'Faltam ' + (TAM - cod.length) : 'Falta 1') + '.' : 'Digite o código da conta.' };
+    if (!certo(cod)) return { ok: false, why: 'Este código não confere. Veja se alguma letra ficou trocada.' };
+    if (!Cf.tem()) return { ok: false, why: VELHO };
+    const vez = ++N.vez, ch = await Co.doCodigo(cod); if (vez !== N.vez) return { ok: false, why: '' };
+    const g = ganchos(), lote = new Map(); g.f = { mudou() {}, chegou(r) { const l = lote.get(r.k); if (l) l.push(r); else lote.set(r.k, [r]); } };
+    const c = Co.rede(ch, g), t0 = agora();
+    const achou = await new Promise((fim) => { const olha = setInterval(() => { // só responde com certeza: vários servidores precisam ter falado
+      const s = c.situacao(), t = agora() - t0, r = vez !== N.vez ? 'desistiu' : lote.size && c.pronto() ? 'sim' : !lote.size && (s.lidos >= 4 || s.lidos === s.total || (s.lidos && t > 10000)) ? 'nao' : t > 16000 ? (lote.size ? 'sim' : 'rede') : '';
+      if (r) { clearInterval(olha); fim(r); }
+    }, 120); });
+    if (achou !== 'sim') { g.f = null; c.fecha(); return { ok: false, why: achou === 'nao' ? 'Não achei uma conta com este código. Confira letra por letra. Se ela é nova, abra o jogo no outro aparelho e espere aparecer "Tudo guardado na conta".' : achou === 'rede' ? 'Sem ligação com a conta. Veja se o aparelho está com internet e tente de novo.' : '' }; }
+    guardaLogin(cod, ch.mestra); abreConta({ tipo: 'codigo', cod, id: idDe(ch) }, c, g, lote); N.quieta = true; const res = une(); N.quieta = false;
+    return { ok: true, res };
+  }
+  const desiste = () => { N.vez++; };
+  // os jogos continuam neste aparelho e na conta; só param de andar juntos
+  function sai() { if (!N.conta || N.conta.tipo !== 'codigo') return; envia(); const c = N.cofre; N.cofre = null; desliga(); Sv.lsDel(LOGIN); setTimeout(() => c.fecha(), 2500); }
+
+  // ao abrir o jogo
+  function liga() {
+    if (N.conta || !Cf.tem()) return;
+    const w = typeof window === 'undefined' ? null : window;
+    if (w && w.claude && typeof w.claude.use === 'function') { doClaude(w.claude); return; }
+    let l = null; try { l = JSON.parse(Sv.lsGet(LOGIN)); } catch (e) {}
+    if (!l || l.v !== 1 || !/^[0-9a-f]{64}$/.test(l.m) || !certo(String(l.cod))) return;
+    const ch = Co.daMestra(Cf.deHex(l.m)), g = ganchos(), lote = new Map(); g.f = { chegou: (r) => { const x = lote.get(r.k); if (x) x.push(r); else lote.set(r.k, [r]); }, mudou() {} };
+    abreConta({ tipo: 'codigo', cod: l.cod, id: idDe(ch) }, Co.rede(ch, g), g, lote);
+  }
+  // no link publicado, a conta é a da própria pessoa no Claude: não há código, e vale em todo aparelho em que ela abrir o link
+  async function doClaude(c) {
+    N.fase = 'procurando'; N.desde = agora();
+    let db = null, id = null; try { const [u, d] = await Promise.all([c.use('user'), c.use('db')]); db = d; id = u && (await u.id()); } catch (e) {}
+    if (N.fase !== 'procurando') return;
+    if (!db || !id) { N.fase = 'fora'; N.sem = 'claude'; return; }
+    const g = ganchos(), lote = new Map(); g.f = { chegou: (r) => { const x = lote.get(r.k); if (x) x.push(r); else lote.set(r.k, [r]); }, mudou() {} };
+    abreConta({ tipo: 'claude', cod: '', id: 'c' + curta(String(id)).slice(0, 11) }, Co.claude(db, id, g), g, lote); mudou();
+  }
+
+  // ------------------------------------------------------------ para as telas
+  const VERDE = '#63c74d', OURO = '#feae34', CINZA = '#8b8398';
+  // vale a pena esperar um instante antes de mostrar os salvamentos?
+  const espera = () => (N.fase === 'lendo' && agora() - N.desde < 9000 && (N.cofre.situacao().ligados > 0 || N.cofre.situacao().tenta)) || (N.fase === 'procurando' && agora() - N.desde < 7000);
+  function estado() {
+    if (N.fase === 'procurando') return { c: OURO, t: 'Procurando a sua conta…', d: '' };
+    if (!N.conta) return N.sem ? { c: CINZA, t: 'Salvo só neste aparelho', d: N.sem === 'leitura' ? 'Quem criou este link deixou você jogar, mas não guardar nada na página. Seus jogos ficam salvos neste aparelho.' : 'Não consegui chegar à sua conta do Claude. Se você ainda não entrou nela, entre e abra o link de novo. Até lá, seus jogos ficam salvos neste aparelho.' } : null;
+    const s = N.cofre.situacao(), n = N.falta, e = N.cofre.erro;
+    if (e === 'cheio' || N.cheio) return { c: '#e43b44', t: 'Falta espaço', d: e === 'cheio' ? 'A conta está cheia. Apague guardados que você não usa mais.' : 'Este navegador está sem espaço, e parte da conta não coube aqui. Nada foi apagado: ela continua na conta.' };
+    if (N.velho) return { c: OURO, t: 'Jogo desatualizado', d: 'Outro aparelho já usa uma versão mais nova do jogo. Recarregue esta página para continuar guardando na conta.' };
+    if (N.fase === 'lendo') return s.ligados || agora() - N.desde < 9000 ? { c: OURO, t: 'Conferindo a conta…', d: 'Vendo se há novidades de outro aparelho.' } : { c: CINZA, t: 'Sem ligação com a conta', d: 'O jogo continua salvando neste aparelho e vai para a conta quando a internet voltar.' };
+    if (n && s.ligados && N.presas) return { c: OURO, t: 'Esperando a conta', d: 'Os servidores da conta estão ocupados. O jogo tenta de novo sozinho, e tudo já está salvo neste aparelho.' };
+    if (n) return s.ligados ? { c: OURO, t: 'Guardando na conta…', d: n > 1 ? 'Faltam ' + n + ' gravações.' : 'Falta uma gravação.' } : { c: CINZA, t: 'Sem ligação com a conta', d: (n > 1 ? n + ' gravações esperam' : 'Uma gravação espera') + ' a internet voltar. Até lá, estão salvas neste aparelho.' };
+    return s.ligados ? { ok: true, c: VERDE, t: 'Tudo guardado na conta', d: '' } : { c: CINZA, t: 'Sem ligação com a conta', d: 'O que você jogou até agora já está guardado nela.' };
+  }
+  // o que há na conta: [aventuras, personagens online]
+  function resumo() { if (!N.conta) return [0, 0]; const m = leM(); let a = 0, o = 0; for (const k in m.s) if (m.s[k].sig && k !== 'perfil') { if (k.startsWith('on')) o++; else a++; } return [a, o]; }
+  // de que aparelho veio um espaço, se não foi deste: "do celular"
+  function origem(k) { if (!N.conta) return ''; const m = leM(), r = m.s[k]; return r && (r.org !== m.eu || r.on !== meuTipo()) ? onde({ n: r.on }, 'de') : ''; }
+
+  if (typeof addEventListener === 'function' && typeof document !== 'undefined') {
+    for (const ev of ['keydown', 'keyup', 'mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel']) addEventListener(ev, () => { N.tGente = agora(); }, { capture: true, passive: true });
+    let sumiu = 0;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) sumiu = agora(); else if (N.cofre) N.cofre.atualiza(agora() - sumiu > 45000); });
+    addEventListener('online', () => { if (N.cofre) N.cofre.atualiza(); });
+    addEventListener('storage', (e) => { if (e.key !== LOGIN) return; if (!e.newValue && N.conta && N.conta.tipo === 'codigo') desliga(); else if (e.newValue && !N.conta) liga(); }); // outra aba entrou ou saiu da conta
+  }
+  return { cfg, N, liga, cria, entra, desiste, sai, envia, vai, fica, espera, estado, resumo, origem, onde, meuTipo, limpa, mostra, certo, novoCodigo, compara, passo, atualiza: (f) => N.cofre && N.cofre.atualiza(f), get tem() { return !!N.conta; }, get codigo() { return N.conta ? mostra(N.conta.cod) : ''; }, get tipo() { return N.conta ? N.conta.tipo : ''; }, get outro() { return N.outro; }, get fase() { return N.fase; }, get sem() { return N.sem; } };
+})();
+G.S.Conta = Conta;
 
 // ==== 31-render.js ====
 // =====================================================================
@@ -13592,7 +14724,7 @@ const UI = (() => {
       if (on && Math.floor((G.time - (U.fieldAt || 0)) * 2.4) % 2 === 0) U.rect(x + 5 - off + cw + (v ? 1 : 0), ty, 1, 10, C.gold2);
     });
     if (on) { const k = U.k / Math.min(window.devicePixelRatio || 1, 3); TF.place(x * k, y * k, w * k, h * k); }
-    const abre = () => TF.open(id, value, { max: o.max, filter: o.filter, label: o.label || o.ph, enter: o.enter, esc: o.esc, blur: o.blur, ok: o.ok, frase: o.frase });
+    const abre = () => TF.open(id, value, { max: o.max, filter: o.filter, label: o.label || o.ph, enter: o.enter, esc: o.esc, blur: o.blur, ok: o.ok, frase: o.frase, maiusc: o.maiusc });
     if (U.toque) { const a = U.visivel(x, y, w, h); if (a) G.Cel.poeDireto(Object.assign(a, { fn: abre })); return v; } // o teclado do celular só abre dentro do próprio toque
     if (hov && U.mpress && !U.consumed) { U.consumed = true; if (!on) abre(); }
     return v;
@@ -13961,8 +15093,8 @@ function tituloCel() {
   const cx = pe ? U.W / 2 : Math.round(U.W * 0.29), s = Math.min(5, Math.floor((pe ? U.W - 10 : U.W * 0.54) / U.tw('ELDORIA'))), ty = Math.round(U.H * (pe ? 0.1 : 0.14));
   U.text('ELDORIA', cx, ty, '#feae34', { s, align: 'center', shc: '#3e2731' });
   U.text('Os Selos do Vazio', cx, ty + s * 10 + 3, '#f4ecd8', { s: U.W * (pe ? 1 : 0.54) >= U.tw('Os Selos do Vazio') * 2 + 8 ? 2 : 1, align: 'center' });
-  const bw = pe ? Math.min(U.W - 36, 210) : Math.min(210, Math.floor(U.W * 0.38)), bx = pe ? Math.round((U.W - bw) / 2) : Math.round(U.W * 0.78 - bw / 2), convite = G.On.temPartilha(), n = convite ? 5 : 4, extra = mv ? 11 : 0;
-  const bh = clamp(Math.floor((pe ? U.H * (U.H < 370 ? 0.38 : 0.42) : U.H - 40) / n) - 4, 24, 31), alto = n * (bh + 4) + extra; let y = pe ? Math.round(U.H * 0.34) : Math.round((U.H - alto) / 2);
+  const bw = pe ? Math.min(U.W - 36, 210) : Math.min(210, Math.floor(U.W * 0.38)), bx = pe ? Math.round((U.W - bw) / 2) : Math.round(U.W * 0.78 - bw / 2), convite = G.On.temPartilha(), n = convite ? 6 : 5, extra = mv ? 11 : 0;
+  const bh = pe ? clamp(Math.floor((U.H * (U.H < 370 ? 0.44 : 0.48)) / n) - 4, 24, 31) : clamp(Math.floor((U.H - 10 - extra) / n) - 4, 20, 31), alto = n * (bh + 4) + extra; let y = pe ? Math.round(U.H * 0.34) : Math.round((U.H - alto) / 2);
   if (U.btn(bx, y, bw, bh, 'Novo jogo', { icon: 'star', sel: !has })) { G.A.unlock(); G.A.music('title'); G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.create)); }
   y += bh + 4;
   if (U.btn(bx, y, bw, bh, 'Continuar', { icon: 'save', dis: !has, sel: has })) { G.A.unlock(); G.scene.push(G.SC.saveui, { mode: 'load', title: 'Continuar' }); }
@@ -13970,6 +15102,9 @@ function tituloCel() {
   if (U.btn(bx, y, bw, bh, 'Jogar online', { icon: 'party' })) { G.A.unlock(); G.scene.replace(G.SC.online); }
   y += bh + 4;
   if (mv) { const w = U.tw(mv.t) + 9, x = Math.round(bx + (bw - w) / 2); U.rect(x, y + 2, 5, 5, mv.c); U.text(mv.t, x + 9, y, C.ink2); y += extra; }
+  if (U.btn(bx, y, bw, bh, 'Conta', { icon: 'key' })) G.Conta.abre();
+  G.Conta.ponto(bx, y, bw, bh);
+  y += bh + 4;
   if (U.btn(bx, y, bw, bh, 'Configurações', { icon: 'gear' })) { G.A.unlock(); view = 'cfg'; }
   y += bh + 4;
   if (convite) G.On.botaoPartilha(bx, y, bw, bh);
@@ -13977,7 +15112,8 @@ function tituloCel() {
   U.text('versão ' + String(G.BUILD || 'dev').slice(0, 6), pe ? U.W / 2 : 6, U.H - 13, C.mute, { align: pe ? 'center' : 'left' });
 }
 TI.inicio = () => view === 'main';
-TI.enter = function () { view = 'main'; tSalvo = -9; G.A.music('title'); G.inBattle = false; t = 0; G.On.vigia(); };
+TI.enter = function () { view = 'main'; tSalvo = -9; G.A.music('title'); G.inBattle = false; t = 0; G.On.vigia(); G.S.Conta.envia(); };
+G.on('conta', () => { tSalvo = -9; });
 TI.update = function (dt) { t += dt; if (G.Input.p('Escape') && view !== 'main') view = 'main'; };
 TI.draw = function () {
   buildBg();
@@ -14023,7 +15159,7 @@ TI.draw = function () {
     G.drawSettings(px + 12, y + 14, w - 24);
     if (U.btn(px + w - 60, y - 5, 54, 15, 'Voltar')) view = 'main';
   }
-  if (view === 'main') G.On.botaoPartilha(U.W - 122, 6, 116, 17);
+  if (view === 'main') { G.On.botaoPartilha(U.W - 122, 6, 116, 17); G.Conta.botao(6, 6); }
   if (livre) U.text('Exploração: W A S D · E interagir · F lutar · Esc menu     Batalha: mouse', U.W / 2, U.H - 26, U.C.ink2, { align: 'center' });
   U.text('Um RPG original em pixel art com regras inspiradas em D&D', U.W / 2, U.H - 14, U.C.mute, { align: 'center' });
   if (U.W > 480) U.text('versão ' + String(G.BUILD || 'dev').slice(0, 6), 6, U.H - 14, U.C.mute); // para comparar com quem vai jogar junto
@@ -14457,7 +15593,7 @@ const W = () => G.st.world;
 const Sc = () => G.S.Script;
 const keyOf = (e) => M.id + ':' + e.id;
 const on = () => !!(G.st && G.st.online); // mundo online: outros jogadores, monstros que voltam, sem salvar à mão
-const Mu = () => G.S.Mundo;
+const Mu = () => G.S.Mundo, Ch = () => G.S.Chao;
 EX.wait = null;
 
 // ------------------------------------------------------------ carregamento
@@ -14721,13 +15857,32 @@ G.on('entOp', (o) => {
 G.on('recruit', () => { if (M && P) fol = G.S.Party.members().slice(1).map((c) => ({ c, x: P.x, y: P.y, fx: P.x, fy: P.y, px: P.px, py: P.py, dir: P.dir })); });
 EX.rebuildFollowers = () => G.emit('recruit');
 // ------------------------------------------------------------ interação
+// quando não há nada do mapa na frente: primeiro o que dá para pegar do chão (na frente ou debaixo dos pés), depois gente
+function vizinho() {
+  if (!on()) return null;
+  const [dx, dy] = DIRS[P.dir], casas = [[P.x + dx, P.y + dy], [P.x, P.y]], d = Ch().perto(M.id, casas);
+  if (d && !d.meu && Ch().livre(d)) return { d };
+  const g = G.On.quemEsta(casas); if (g) return { g };
+  return d ? { d } : null;
+}
+// onde cai o que o herói larga: na casa da frente ou, se ela não serve, na casa vazia mais perto
+EX.ondeCai = function () {
+  const x0 = P.moving ? P.tx : P.x, y0 = P.moving ? P.ty : P.y, fila = [[x0, y0, 0]], vi = new Set([x0 + ',' + y0]); let atras = null;
+  const tapa = (a, b) => (a === x0 && b === y0 - 1) || !!G.On.quemEsta([[a, b + 1]]) || entsAt(a, b + 1).some((e) => e.t === 'npc'); // a cabeça de alguém esconderia
+  while (fila.length) {
+    const [a, b, d] = fila.shift();
+    if (d && !entsAt(a, b).length && !Ch().em(M.id, a, b)) { if (!tapa(a, b)) return [a, b]; atras = atras || [a, b]; }
+    if (d < 4) for (const [dx, dy] of d ? DIRS : [DIRS[P.dir]].concat(DIRS)) { const u = a + dx, v = b + dy, k = u + ',' + v; if (vi.has(k) || blocked(u, v, P) || warpAt(u, v)) continue; vi.add(k); fila.push([u, v, d + 1]); }
+  }
+  return atras || [x0, y0];
+};
 function interact() {
   const [dx, dy] = DIRS[P.dir];
   let x = P.x + dx, y = P.y + dy;
   let list = entsAt(x, y).filter((e) => e.t !== 'plate');
   if (!list.length && ['counter', 'table', 'stall', 'altar'].includes(M.objAt(x, y))) list = entsAt(x + dx, y + dy).filter((e) => e.t === 'npc');
   const e = list.find((q) => q.t !== 'warp') || list[0];
-  if (!e && on()) { const g = G.On.quemEsta([[x, y], [P.x, P.y]]); if (g) { G.On.pessoa(g); return; } }
+  if (!e) { const v = vizinho(); if (v) { if (v.d) G.On.pega(v.d); else G.On.pessoa(v.g); return; } }
   if (!e) { flavor(x, y); return; }
   const s = e.s;
   switch (e.t) {
@@ -14928,13 +16083,13 @@ function emVolta(x, y, w, h, gente) {
   });
   return l;
 }
-// vai: { alvo (ente), g (outro jogador) ou x, y (casa), marca }
+// vai: { alvo (ente), g (outro jogador), d (coisa largada em x, y) ou x, y (casa), marca }
 function traca(vai) {
   const x0 = P.moving ? P.tx : P.x, y0 = P.moving ? P.ty : P.y, w = M.w, { de, fila } = rede(x0, y0), e = vai.alvo;
   let fins = null;
   if (e) fins = emVolta(e.x, e.y, e.w, e.h, e.t === 'npc');
   else if (vai.g) { const o = Mu().outros.get(vai.g); if (!o) return null; fins = emVolta(o.x, o.y, 1, 1); }
-  else if (de[vai.y * w + vai.x] < 0 && temOlhar(vai.x, vai.y)) fins = emVolta(vai.x, vai.y, 1, 1);
+  else if (vai.d || (de[vai.y * w + vai.x] < 0 && temOlhar(vai.x, vai.y))) fins = emVolta(vai.x, vai.y, 1, 1);
   let c = -1, face = -1;
   if (fins) { const m = new Map(); for (const [a, b, d] of fins) if (M.inside(a, b) && !m.has(b * w + a)) m.set(b * w + a, d); c = fila.find((k) => m.has(k) && !(k !== fila[0] && warpAt(k % w, Math.floor(k / w)))); if (c == null) c = -1; else face = m.get(c); }
   else if (de[vai.y * w + vai.x] >= 0) c = vai.y * w + vai.x;
@@ -14967,6 +16122,7 @@ function segueRota() {
   P.dir = r.face; P.turnT = 0;
   if (v.alvo && v.alvo.t === 'enemy') { if (nearEnemy()) fightEnemy(v.alvo); return; }
   if (v.g) { const g = Mu().gente.get(v.g); if (g) G.On.pessoa(g); return; }
+  if (v.d) { const d = Ch().acha(v.d); if (d && d.m === M.id) G.On.pega(d); return; }
   interact();
 }
 function refazRota() { const v = rota.vai; v.n = (v.n | 0) + 1; rota = v.n < 6 ? traca(v) : null; if (rota) rota.vai = v; }
@@ -14974,7 +16130,7 @@ function refazRota() { const v = rota.vai; v.n = (v.n | 0) + 1; rota = v.n < 6 ?
 function tocaMundo(mx, my) {
   const R = G.Render, x = (mx * R.K) / R.S + cam.x, y = (my * R.K) / R.S + cam.y, cx = Math.floor(x / 16), cy = Math.floor(y / 16);
   if (!M.inside(cx, cy)) return;
-  let alvo = null, g = null, bd = 1e9;
+  let alvo = null, g = null, d = null, bd = 1e9;
   const testa = (X, Y, w, h, f) => { const q = Math.max(X - 3 - x, x - X - w - 3, Y - 2 - y, y - Y - h - 3); if (q > 0) return; const d = Math.hypot(x - X - w / 2, y - Y - h / 2); if (d < bd) { bd = d; f(); } };
   for (const e of ents) {
     if (!e.vis || !['npc', 'enemy', 'chest', 'sign', 'board', 'save', 'lever', 'gate', 'mirror', 'beam', 'receptor', 'spikes', 'obj'].includes(e.t)) continue;
@@ -14983,13 +16139,16 @@ function tocaMundo(mx, my) {
     testa(e.px - lado, e.py - alto, e.w * 16 + lado * 2, e.h * 16 + alto, () => { alvo = e; });
   }
   if (on()) for (const o of Mu().outros.values()) testa(o.px, o.py - 10, 16, 26, () => { alvo = null; g = o.pid; });
+  if (on()) for (const q of Ch().lista(M.id)) testa(q.x * 16, q.y * 16, 16, 16, () => { alvo = g = null; d = q; });
+  if (on() && !alvo && !g && !d) d = Ch().acha(G.On.nomeEm(mx, my)) || null; // o nome vale como a coisa
   if (M.spec.escorrega && !alvo) { // no gelo não dá para escolher onde parar: o toque só dá a direção
     const dx = x - P.px - 8, dy = y - P.py - 8; if (!P.moving && Math.hypot(dx, dy) > 8) { P.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 1) : (dy > 0 ? 0 : 3); P.turnT = 0; P.justTurned = false; tryMove(P.dir); } return;
   }
-  if (!alvo && !g && cx === P.x && cy === P.y) { rota = null; return; }
-  const v = { alvo, g, x: cx, y: cy, mx: alvo ? alvo.x : cx, my: alvo ? alvo.y : cy };
+  if (d && !P.moving && d.x === P.x && d.y === P.y) { rota = null; G.On.pega(d); return; } // já está em cima
+  if (!alvo && !g && !d && cx === P.x && cy === P.y) { rota = null; return; }
+  const v = { alvo, g, d: d && d.id, x: d ? d.x : cx, y: d ? d.y : cy, mx: alvo ? alvo.x : d ? d.x : cx, my: alvo ? alvo.y : d ? d.y : cy };
   rota = traca(v); marca = { t: 0, ok: !!rota, v, c: alvo && alvo.t === 'enemy' ? '#e43b44' : '#fee761' };
-  if (rota && !alvo && !g && rota.casas.length) { const f = rota.casas[rota.casas.length - 1]; if (rota.face < 0) { v.mx = f[0]; v.my = f[1]; } }
+  if (rota && !alvo && !g && !d && rota.casas.length) { const f = rota.casas[rota.casas.length - 1]; if (rota.face < 0) { v.mx = f[0]; v.my = f[1]; } }
   G.Cel.vibra(5);
 }
 let marca = null; // sinal no chão de onde a pessoa tocou
@@ -15000,9 +16159,9 @@ function acaoCel(e) {
     case 'chest': return e.opened ? ['Ver', 'bau'] : ['Abrir', 'bau']; case 'item': return ['Pegar', 'palm']; case 'gate': return ['Abrir', 'key']; case 'lever': return ['Puxar', 'gear'];
     case 'mirror': return ['Girar', 'haste']; case 'spikes': return ['Desarmar', 'dagger']; case 'warp': return ['Entrar', 'porta']; default: return ['Ver', 'eye'];
   }
-  const [dx, dy] = DIRS[P.dir], x = P.x + dx, y = P.y + dy;
-  if (on() && G.On.quemEsta([[x, y], [P.x, P.y]])) return ['Falar', 'fala'];
-  return temOlhar(x, y) ? ['Ver', 'eye'] : null;
+  const [dx, dy] = DIRS[P.dir], v = vizinho();
+  if (v) return v.g ? ['Falar', 'fala'] : Ch().livre(v.d) || v.d.meu ? ['Pegar', 'palm'] : ['Ver', 'eye'];
+  return temOlhar(P.x + dx, P.y + dy) ? ['Ver', 'eye'] : null;
 }
 function posJogador() {
   const k = P.moving ? Math.min(1, P.prog) : 1;
@@ -15083,6 +16242,7 @@ EX.centro = () => (M && P ? [P.px + 8 - cam.x, P.py + 4 - cam.y] : null); // ond
 EX.presa = () => busy;
 EX.solta = () => { busy = false; EX.wait = null; if (M) refresh(); };
 EX.onLockLost = function () { if (on() && G.On.escFala()) return; if (G.scene.top === EX && !busy && !G.Render.trans) openMenu(); };
+EX.abreMenu = openMenu;
 function openMenu(tab) { rota = null; G.Cel.quer = null; G.A.sfx('confirm'); busy = true; EX.wait = () => { busy = false; refresh(); EX.rebuildFollowers(); }; G.scene.push(G.SC.menu, { tab }); }
 EX.update = function (dt) {
   if (!M) return;
@@ -15109,7 +16269,7 @@ EX.update = function (dt) {
     const ja = pede; pede = null;
     if (G.Cel.quer) { openMenu(G.Cel.quer === 'menu' ? null : G.Cel.quer); return; }
     if (I.p('Escape')) { openMenu(); return; }
-    if (E || (ja === 'E' && facingInteractable())) { interact(); return; }
+    if (E || (ja === 'E' && (facingInteractable() || (vizinho() || {}).d))) { interact(); return; }
     if (F || (ja === 'F' && nearEnemy())) { const e = nearEnemy(); if (e) { fightEnemy(e); return; } G.notify(G.Cel.on ? 'Nenhum inimigo por perto. Chegue perto de um monstro para lutar.' : 'Nenhum inimigo por perto. (F inicia combate com um inimigo próximo)', '#8b8398'); }
     if (I.p('KeyI')) { openMenu('inv'); return; }
   }
@@ -15249,6 +16409,18 @@ function drawBeam(x, bx, by, bd, kind, camv) {
   seg('#fee761', 4); seg('#ffffff', 2);
   x.globalAlpha = 1;
 }
+// o que os jogadores largaram. Acabou de cair: vem do alto. Acabei de pedir: já voa para a minha mão. i: quantas coisas há nesta casa antes desta
+function drawLargado(x, d, i, camv) {
+  const a = G.S.Net.cfg.agora(), cai = clamp((a - d.em) / 260, 0, 1), p = Ch().pedindo(d.id), k = p ? Math.min(1, p / 200) * 0.9 : 0;
+  const X = lerp(d.x * 16 + (i ? [5, -5, 0][(i - 1) % 3] : 0), P.px, k) - camv.x, Y = lerp(d.y * 16 + (i > 2 ? 3 : 0), P.py - 8, k) - camv.y - (1 - cai) * (1 - cai) * 14;
+  if (X < -20 || Y < -20 || X > G.Render.vw + 20 || Y > G.Render.vh + 20) return;
+  const bx = Math.round(X), ch = Math.round(Y), by = ch + Math.round(Math.sin(t * 3 + d.x + d.y) * 1.2);
+  x.globalAlpha = (0.3 + 0.7 * cai) * (Ch().livre(d) || d.meu ? 1 : 0.6);
+  if (!p) { x.fillStyle = 'rgba(10,7,16,0.34)'; x.fillRect(bx + 4, ch + 14, 8, 2); x.fillRect(bx + 5, ch + 13, 6, 4); }
+  const ic = Ch().icone(d); G.Icons.drawW(x, G.Icons.has(ic) ? ic : 'quest', bx + 2, by + 1);
+  x.globalAlpha = 1;
+  if (Math.sin(t * 5 + d.x * 3 + d.y) > 0.6) { x.fillStyle = '#ffffff'; x.fillRect(bx + 12, by, 1, 3); x.fillRect(bx + 11, by + 1, 3, 1); }
+}
 // um desenho com defeito fica de fora, mas não leva os outros junto
 const comCuidado = (x, f) => { try { f(); } catch (e) { x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; G.showErr(e, true); } };
 function drawWorld(x, camv) {
@@ -15258,6 +16430,7 @@ function drawWorld(x, camv) {
   const hsh = G.R.Chars.sheet(G.st.hero.look);
   for (const f of fol) list.push({ y: f.py - 0.5, f: () => { const sh = G.R.Chars.sheet(f.c.look); const X = Math.round(f.px - camv.x), Y = Math.round(f.py - camv.y); shadow(x, X, Y, 10); drawChar(x, sh, f.moving && P.moving ? 1 + (f.step % 2) : 0, ROW[f.dir], X, Y); } });
   list.push({ y: P.py, f: () => { const X = Math.round(P.px - camv.x), Y = Math.round(P.py - camv.y); shadow(x, X, Y, 10); drawChar(x, hsh, P.moving && !P.esc ? 1 + (P.step % 2) : 0, ROW[P.dir], X, Y); } });
+  if (on()) { const n = {}; for (const d of Ch().lista(M.id)) { const k = d.x + ',' + d.y, i = n[k] | 0; n[k] = i + 1; list.push({ y: Ch().pedindo(d.id) ? P.py + 1 : d.y * 16 - 100, f: () => drawLargado(x, d, i, camv) }); } }
   if (on()) for (const o of Mu().outros.values()) {
     const g = Mu().gente.get(o.pid), X = Math.round(o.px - camv.x), Y = Math.round(o.py - camv.y);
     if (!g || X < -20 || Y < -20 || X > G.Render.vw + 20 || Y > G.Render.vh + 30) continue;
@@ -15286,6 +16459,7 @@ function paisagem(dt, top) {
     L.push({ x: P.px + 8, y: P.py + 4, r: G.S.Inv.count('lanterna') ? 96 : 60, c: '#feae34', flick: 1 });
     for (const e of ents) if (e.vis && (e.t === 'save' || e.t === 'beam' || (e.t === 'receptor' && e.lit) || (e.t === 'obj' && ['seal', 'glow', 'crystal', 'portal', 'runa', 'fenda', 'coroa', 'trono'].includes(e.s.art)) || (e.t === 'warp' && e.s.art === 'portal') || e.s.fantasma)) L.push({ x: e.px + 8, y: e.py, r: e.t === 'beam' ? 52 : e.s.art === 'runa' ? 28 : 40, c: e.t === 'beam' || e.t === 'receptor' ? '#fee761' : (e.s.art === 'portal' && !e.s.luar) || e.s.art === 'fenda' || e.s.art === 'coroa' || (e.s.art === 'trono' && !G.st.flags.jogo_zerado) ? '#d68ee8' : e.s.color || '#5fd3c7' });
     if (on()) for (const o of Mu().outros.values()) L.push({ x: o.px + 8, y: o.py + 4, r: 52, c: '#feae34' });
+    if (on()) for (const d of Ch().lista(M.id)) L.push({ x: d.x * 16 + 8, y: d.y * 16 + 8, r: 22, c: '#fee761' });
     for (let i = 0; i < beams.length; i += 3) L.push({ x: beams[i][0] * 16 + 8, y: beams[i][1] * 16 + 8, r: 22, c: '#fee761' });
     R.lighting(dark, cam, L, M.spec.tint);
   } else if (M.spec.tint) R.lighting(0, cam, [], M.spec.tint);
@@ -15337,7 +16511,7 @@ function drawHUD(top) {
   U.text(fmtGold(st.gold), 21, U.H - 15, U.C.gold);
   // dicas de tecla
   const fe = top ? facingInteractable() : null;
-  if (on()) G.On.hud({ toUI, keyCap, P, M, ents, top, busy, fe, near: top && !busy ? nearEnemy() : null, y: y + (mem.some((c) => c.apts > 0 || c.spts > 0) ? 15 : 0) });
+  if (on()) G.On.hud({ toUI, keyCap, P, M, ents, top, busy, fe, vz: top && !busy && !fe && !P.moving ? vizinho() : null, near: top && !busy ? nearEnemy() : null, y: y + (mem.some((c) => c.apts > 0 || c.spts > 0) ? 15 : 0) });
   if (top) {
     let te = null;
     if (fe && !P.moving && !busy) { const [ux, uy] = toUI(fe.px + 8 + (fe.w - 1) * 8, fe.py - 14); te = [ux - 5, uy - 10]; keyCap('E', te[0], te[1]); }
@@ -15380,10 +16554,10 @@ function hudCel(top) {
     else for (let i = 0; i < 7; i++) { U.rect(x + s / 2 - 3 + i, y + s / 2 - 3 + i, 1, 1, '#e43b44'); U.rect(x + s / 2 + 3 - i, y + s / 2 - 3 + i, 1, 1, '#e43b44'); }
   }
   const fe = top ? facingInteractable() : null, en = top && !busy ? nearEnemy() : null, ac = vivo && !P.moving ? acaoCel(fe) : null;
-  const falas = !linha ? 0 : G.On.hudCel({ toUI, P, M, ents, top, busy, fe, near: en, base });
+  const vz = ac && !fe && linha ? vizinho() : null, falas = !linha ? 0 : G.On.hudCel({ toUI, P, M, ents, top, busy, fe, vz, near: en, base });
   // o que dá para fazer com quem está na frente
   if (ac && fe && fe.t !== 'enemy') { const [x, y] = toUI(fe.px + 8 + (fe.w - 1) * 8, fe.py - (fe.t === 'npc' ? 13 : 5)); balaoCel(ac[1], x, y - 3); }
-  if (ac && !fe && linha) { const [dx, dy] = DIRS[P.dir], g = G.On.quemEsta([[P.x + dx, P.y + dy]]), q = g && Mu().outros.get(g.pid); if (q && !G.On.falando(g.pid)) { const [x, y] = toUI(q.px + 8, q.py - 11); balaoCel('fala', x, y - 14); } }
+  if (vz && vz.g) { const [dx, dy] = DIRS[P.dir], g = G.On.quemEsta([[P.x + dx, P.y + dy]]), q = g && Mu().outros.get(g.pid); if (q && !G.On.falando(g.pid)) { const [x, y] = toUI(q.px + 8, q.py - 11); balaoCel('fala', x, y - 14); } }
   if (en) { const [x, y] = toUI(en.px + 8, en.py - 14 - (en.s.escala > 1 ? 10 * en.s.escala : 0)); balaoCel('swords', x, y - 3); }
 
   // ---- alto da tela: o grupo, o lugar e o ouro
@@ -16950,6 +18124,7 @@ function planta(x, y, mw, h) {
     else if (e.t === 'save') ponto(e.x, e.y, '#2ce8f5', 'Estátua: recupera vida e energia');
     else if (e.t === 'enemy' && e.s.boss && e.viu) ponto(e.x, e.y, '#e43b44', 'Chefe: ' + e.def.n);
   }
+  for (const d of G.S.Chao.lista(m.id)) ponto(d.x, d.y, G.S.Chao.cor(d), G.S.Chao.nome(d) + (d.meu ? ' (você largou)' : ' (de ' + G.S.Chao.dono(d) + ')'), 1);
   for (const o of Mu.outros.values()) { const g = Mu.gente.get(o.pid); if (g) ponto(o.x, o.y, Mu.doGrupo(o.pid) ? G.On.COR.grupo : '#f4ecd8', g.n + ' (nível ' + g.l + ')'); }
   if (Math.floor(G.time * 2.5) % 3) ponto(P.x, P.y, '#fee761', 'Você');
   return marcas;
@@ -17017,9 +18192,11 @@ function drawInv(x, y, w, h) {
       const tip = G.S.Items.tipLines(it, eqable ? c : null).slice();
       if (eqable) { const slot = G.S.Char.slotFor(it, c); const cur = c.eq[slot]; tip.push({ sep: 1 }, { t: cur ? 'Equipado agora: ' + G.S.Items.name(cur) : 'Espaço vazio', c: '#8b8398' }, { t: why ? why : 'Clique para equipar em ' + c.name, c: why ? '#e43b44' : '#63c74d' }); }
       if (usable) tip.push({ t: 'Clique para usar em ' + c.name, c: '#63c74d' });
-      if (u.btn(x + 4, yy, w - 14, rh - 2, G.S.Items.name(it), { icon: G.Icons.has(b.ic) ? b.ic : 'quest', left: 1, tc: b.stack ? '#f4ecd8' : G.S.Items.color(it), sub, subc: why ? '#e43b44' : '#c9b896', tip })) {
+      const larga = online() && G.S.Chao.podeLargar(it) ? 46 : 0;
+      if (u.btn(x + 4, yy, w - 14 - larga, rh - 2, G.S.Items.name(it), { icon: G.Icons.has(b.ic) ? b.ic : 'quest', left: 1, tc: b.stack ? '#f4ecd8' : G.S.Items.color(it), sub, subc: why ? '#e43b44' : '#c9b896', tip })) {
         if (eqable) veste(it, c); else if (usable) usa(it, c);
       }
+      if (larga && u.btn(x + w - 9 - larga, yy, larga - 1, rh - 2, 'Largar', { tip: 'Deixar no chão para outra pessoa pegar' })) G.On.querLargar(it);
     });
   });
 }
@@ -17154,18 +18331,22 @@ function drawSys(x, y, w, h) {
   u.panel(x, y, lw, h, 'inset');
   let yy = y + 8;
   const B = (lab, ic, fn, o) => { if (u.btn(x + 8, yy, lw - 16, 18, lab, Object.assign({ icon: ic, left: 1 }, o || {}))) fn(); yy += 22; };
+  const conta = () => G.scene.push(G.SC.conta);
   if (online()) {
     B('Sair do mundo online', 'exit', () => { confirmQuit = true; });
+    B('Conta', 'key', conta);
     B('Configurações', 'gear', () => { sysView = 'cfg'; confirmQuit = false; });
     B('Controles', 'quest', () => { sysView = 'keys'; confirmQuit = false; });
-    u.wrap('O personagem online é salvo sozinho neste navegador, separado dos salvamentos da história.', x + 8, yy + 4, lw - 16, u.C.mute);
+    yy += u.wrap('O personagem online é salvo sozinho neste navegador' + (G.S.Conta.tem ? ' e na sua conta' : '') + ', separado dos salvamentos da história.', x + 8, yy + 4, lw - 16, u.C.mute) + 6;
   } else {
   B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave, tip: 'Três espaços de salvamento. O jogo também salva sozinho a cada minuto e nos momentos importantes.' });
   B('Carregar jogo', 'book', () => G.scene.push(G.SC.saveui, { mode: 'load' }));
+  B('Conta', 'key', conta);
   B('Configurações', 'gear', () => { sysView = 'cfg'; });
   B('Controles', 'quest', () => { sysView = 'keys'; });
   B('Voltar ao título', 'exit', () => { confirmQuit = true; });
   }
+  G.Conta.linha(x + 10, yy + 5, lw - 18);
   const rx = x + lw + 6, rw = w - lw - 6;
   u.panel(rx, y, rw, h, 'inset');
   if (confirmQuit && online()) {
@@ -17187,7 +18368,7 @@ function drawSys(x, y, w, h) {
     ['Batalha', ''], ['Mouse', 'escolher ações, habilidades, itens e alvos'], ['Botão direito / Esc', 'voltar ou cancelar a escolha de alvo'],
     ['Regras', ''], ['', 'O herói sempre age primeiro na batalha; depois a ordem segue a Velocidade.'], ['', 'Chefes poderosos podem agir mais de uma vez por rodada: a fila de turnos, no alto da tela, mostra quando.'], ['', 'Atributos e habilidades sobem a cada nível — distribua em Personagem e Habilidades.'],
   ];
-  if (online()) lines.splice(5, 0, ['Mundo online', ''], ['Enter', 'conversar com todos'], ['Tab', 'ver quem está no mundo, o grupo e a conversa'], ['E', 'de frente para alguém: convidar ou silenciar'], ['G', 'aceitar um convite de grupo'], ['F', 'perto de uma luta de outra pessoa: entrar para ajudar']);
+  if (online()) lines.splice(5, 0, ['Mundo online', ''], ['Enter', 'conversar com todos'], ['Tab', 'ver quem está no mundo, o grupo e a conversa'], ['E', 'de frente para alguém: convidar, dar alguma coisa ou silenciar'], ['E', 'perto de algo que alguém largou no chão: pegar'], ['I', 'abrir a bolsa, onde o botão Largar deixa itens e ouro no chão para os outros'], ['G', 'aceitar um convite de grupo'], ['F', 'perto de uma luta de outra pessoa: entrar para ajudar']);
   const kw = Math.min(110, Math.floor(rw * 0.42)), off = u.scroll('teclas', rx + 2, y + 2, rw - 4, h - 4, keysH);
   u.clip(rx + 2, y + 2, rw - 4, h - 4, () => {
     let ly = y + 10 - off;
@@ -17211,6 +18392,11 @@ MN.draw = function () {
   TABS.forEach(([k, n, ic], i) => { const tw = nat[i] + (ics ? 14 : 0) + folga; if (u.btn(bx, y + 6, tw - 2, 18, n, { sel: tab === k, icon: ics && G.Icons.has(ic) ? ic : null })) { tab = k; confirmQuit = false; sysView = 'main'; } bx += tw; });
   if (u.btn(x + w - fw - 6, y + 6, fw, 18, 'Fechar', { tip: 'Esc' })) { G.scene.pop(); return; }
   u.text(fmtGold(G.st.gold) + ' ouro', x + w - 10, y + h - 14, u.C.gold, { align: 'right' });
+  if (tab === 'inv' && online()) {
+    const n = G.S.Chao.meus;
+    if (u.btn(x + 8, y + h - 18, 84, 14, 'Largar ouro', { icon: 'coin', left: 1, tip: 'Deixar parte do seu ouro no chão para outra pessoa pegar' })) G.On.querLargar();
+    if (n && u.btn(x + 96, y + h - 18, 124, 14, 'Recolher do chão (' + n + ')', { tip: 'O que você largou, e ninguém pegou ainda, volta para a bolsa' })) G.On.recolhe();
+  }
   const cx = x + 8, cy = y + 30, cw = w - 16, ch = h - 50;
   if (tab === 'char' || tab === 'tree' || tab === 'inv') {
     const so = G.S.Party.all().length < 2, ox = so ? cx : cx + 102, ow = so ? cw : cw - 102; // sozinho não precisa da lista de companheiros
@@ -17423,6 +18609,12 @@ function bolsa(q) {
   u.panel(x, y, w, h, 'inset');
   const itens = E.naCat(E.cat), cols = w >= 400 ? 2 : 1, cw = Math.floor((w - 8) / cols);
   K.rola('inv', x + 1, y + 1, w - 2, h - 2, (y0) => {
+    if (E.online()) { // rola junto com a lista
+      const n = G.S.Chao.meus, m = n ? Math.floor((w - 11) / 2) : w - 8;
+      if (u.btn(x + 4, y0 + 4, m, 25, 'Largar ouro', { icon: 'coin', dis: G.st.gold < 1 })) G.On.querLargar();
+      if (n && u.btn(x + 7 + m, y0 + 4, m, 25, 'Recolher (' + n + ')', { icon: 'palm' })) G.On.recolhe();
+      y0 += 30;
+    }
     const yy = K.secao(E.CATS.find((q) => q[0] === E.cat)[1], x + 3, y0 + 2, w - 8, { dir: itens.length ? '' : 'nada aqui ainda' });
     itens.forEach((it, i) => {
       const b = G.S.Items.base(it), X = x + 4 + (i % cols) * cw, Y = yy + Math.floor(i / cols) * 30, modo = E.serve(it), why = modo === 'veste' ? G.S.Char.canEquip(c, it) : null, L = Y > y - 30 && Y < y + h ? G.S.Items.tipLines(it, null) : null;
@@ -17443,6 +18635,10 @@ function item(it) {
     const l = G.S.Party.members(), resta = () => G.st.inv.includes(it) && it.n > 0; f.cols = l.length > 1 ? 2 : 1;
     f.acoes = () => { if (!resta()) { K.fecha(); return []; } f.sub = 'Você tem ' + it.n; return l.map((q) => ({ n: (l.length > 1 ? '' : 'Usar em ') + q.name + ' ' + q.hp + '/' + G.S.Char.stats(q).maxHp, fica: true, fn: () => E.usa(it, q) })); };
     if (l.length > 1) f.linhas = f.linhas.concat([{ sep: 1 }, { t: 'Usar em quem?', c: C.gold }]);
+  }
+  if (E.online() && G.S.Chao.podeLargar(it)) {
+    const a = f.acoes, larga = { n: 'Largar no chão', ic: 'palm', fn: () => G.On.querLargar(it) };
+    f.acoes = typeof a === 'function' ? () => { const l = a(); return l.length ? l.concat([larga]) : l; } : a.concat([larga]);
   }
   G.folha(f);
 }
@@ -17485,11 +18681,12 @@ function mundo(x, y, w, h, largo, mw, mh) {
 
 // ------------------------------------------------------------ OPÇÕES
 const COMO = [
+  ['Conta', 'Na tela de título, toque em Conta para jogar os mesmos jogos aqui e no computador. Quem começa outra aventura encontra a anterior em Continuar, nos Guardados.'],
   ['Andar', 'Arraste o direcional, ou toque no chão para o herói ir até lá.'], ['Agir', 'O botão grande muda conforme o que está na frente: conversar, abrir, ler, pegar. Tocar direto na pessoa ou no baú também vale.'],
   ['Lutar', 'O botão vermelho acende perto de um inimigo.'], ['Batalha', 'Escolha a ação e depois o alvo. O "i" explica cada habilidade, e tocar numa criatura mostra como ela está.'],
   ['Segurar', 'Segure o dedo num botão para ler o que ele faz. Na batalha, segurar acelera as animações.'], ['Rolar', 'Listas compridas rolam com o dedo.'],
 ];
-const COMO_ON = [['Chat', 'O botão Chat abre o teclado e fala com todos no mundo.'], ['Grupo', 'Fique de frente para alguém e toque em Falar, ou use a aba Online, para convidar. O convite de outra pessoa aparece no alto da tela.'], ['Ajudar', 'Perto da luta de outra pessoa, o botão vermelho vira Ajudar.']];
+const COMO_ON = [['Chat', 'O botão Chat abre o teclado e fala com todos no mundo.'], ['Grupo', 'Fique de frente para alguém e toque em Falar, ou use a aba Online, para convidar. O convite de outra pessoa aparece no alto da tela.'], ['Ajudar', 'Perto da luta de outra pessoa, o botão vermelho vira Ajudar.'], ['Largar', 'Na Bolsa, toque em um item e escolha Largar no chão. Largar ouro fica no alto da lista. Em grupo, só o grupo pode pegar.'], ['Pegar', 'Toque no que está no chão, ou chegue perto e use o botão Pegar. O que ninguém pega volta para quem largou.']];
 const REGRAS = ['O herói sempre age primeiro na batalha. Depois a ordem segue a Velocidade.', 'Chefes poderosos podem agir mais de uma vez por rodada. A fila de turnos, no alto da tela, mostra quando.', 'Atributos e habilidades sobem a cada nível: distribua nas abas Herói e Árvore.'];
 G.comoJogar = function (id, x, y, w, h, on) { // também usado na tela de título
   K.rola(id, x, y, w, h, (y0) => {
@@ -17541,7 +18738,7 @@ function opcoes({ x, y, w, h }) {
     return;
   }
   const B = (n, ic, fn, o) => [n, ic, fn, o || {}], l = on ? [] : [B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave }), B('Carregar jogo', 'book', () => G.scene.push(G.SC.saveui, { mode: 'load' }))];
-  l.push(B('Configurações', 'gear', () => { E.vista = 'cfg'; }), B('Como jogar', 'quest', () => { E.vista = 'keys'; }));
+  l.push(B('Conta', 'key', () => G.scene.push(G.SC.conta)), B('Configurações', 'gear', () => { E.vista = 'cfg'; }), B('Como jogar', 'quest', () => { E.vista = 'keys'; }));
   if (G.Cel.podeCheia() && !G.Cel.instalado()) l.push(B(G.Cel.cheia() ? 'Sair da tela cheia' : 'Tela cheia', 'eye', null, { direto: G.Cel.telaCheia }));
   l.push(B(on ? 'Sair do mundo online' : 'Voltar ao título', 'exit', () => { if (on) G.folha({ t: 'Sair do mundo online?', ic: 'exit', linhas: 'Seu personagem fica salvo no lugar em que está, e você sai do grupo.', acoes: [{ n: 'Sair', forte: true, fn: () => { G.On.sai(); G.scene.replace(G.SC.online); } }], fechar: 'Ficar' });
     else G.folha({ t: 'Voltar ao título?', ic: 'exit', linhas: 'O que aconteceu desde o último salvamento se perde se você sair sem salvar.', acoes: [{ n: 'Salvar e sair', ic: 'save', forte: true, fn: () => { G.S.Save.auto(true); G.scene.replace(G.SC.title); } }, { n: 'Sair sem salvar', fn: () => G.scene.replace(G.SC.title) }], fechar: 'Continuar jogando' }); }));
@@ -17553,8 +18750,8 @@ function opcoes({ x, y, w, h }) {
       if (u.btn(X, Y, cw - 4, 30, n, { icon: icone(ic), dis: o.dis, fundo: !!o.direto }) && fn) { fn(); return yy; }
       if (o.direto) { const a = u.visivel(X, Y, cw - 4, 30); if (a) G.Cel.poeDireto(Object.assign(a, { fn: o.direto })); }
     }
-    yy += Math.ceil(l.length / cols) * 33 + 5;
-    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho, separado dos salvamentos da história.' : 'O jogo também salva sozinho: a cada minuto, ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
+    yy += Math.ceil(l.length / cols) * 33 + 5; const a = G.Conta.linha(x + 4, yy, w - 12); if (a) yy += a + 5;
+    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho' + (G.S.Conta.tem ? ' e na sua conta' : '') + ', separado dos salvamentos da história.' : 'O jogo também salva sozinho: a cada minuto, ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
     return yy + 4;
   });
 }
@@ -17659,13 +18856,20 @@ const On = (() => {
   function trava() {
     const s = Ol().slot; if (!s) return true;
     if (ocupado(s)) { // a outra aba está com a cópia mais nova: saio sem gravar por cima
-      perdeu = 'Este personagem foi aberto em outra aba deste navegador, então ele saiu desta aqui.';
-      Mu().sairDoGrupo(); Mu().parar(); Ol().leave(true); G.inBattle = false;
-      G.TextField.close(); G.Render.trans = null; G.scene.replace(G.SC.online);
+      tira('Este personagem foi aberto em outra aba deste navegador, então ele saiu desta aqui.');
       return false;
     }
     G.S.Save.lsSet(TRAVA + s, JSON.stringify([aba, Date.now()]));
     return true;
+  }
+  function tira(por) {
+    perdeu = por; Mu().sairDoGrupo(); Mu().parar(); Ol().leave(true); G.inBattle = false;
+    G.TextField.close(); G.Kit.fecha(); G.Render.trans = null; G.scene.replace(G.SC.online);
+  }
+  // a conta trouxe este mesmo personagem jogado, ou apagado, em outro aparelho (31-conta.js). onde: "no celular"
+  function outroAparelho(onde, apagado) {
+    if (!jogando()) return; solta();
+    tira(apagado ? 'Este personagem foi apagado ' + onde + '.' : 'Você continuou com este personagem ' + onde + ', então ele saiu daqui. O que ele fez lá já está neste aparelho.');
   }
   function solta() { const s = Ol().slot, t = s && lida(s); if (t && t[0] === aba) G.S.Save.lsDel(TRAVA + s); }
 
@@ -17687,15 +18891,19 @@ const On = (() => {
     abreSaguao(); trava();
     tSalva = Date.now(); calado = ms() + 7000; rascunho = '';
     Mu().jogar();
+    voltaram(Chao.voltou);
     return { ok: true };
   }
   // volta ao saguão
   function sai(semGravar) {
     G.TextField.close(); G.inBattle = false;
+    if (!semGravar) voltaram(Chao.recolhe(true).length);
     Mu().sairDoGrupo(); Mu().parar();
     solta(); Ol().leave(semGravar);
   }
-  function fechaPagina() { if (!jogando()) { if (relogio) Mu().sair(); return; } Ol().write(); solta(); Mu().sair(); }
+  function fechaPagina() { if (!jogando()) { if (relogio) Mu().sair(); return; } Chao.recolhe(true); Ol().write(); solta(); Mu().sair(); }
+  // coisas largadas que ninguém pegou
+  function voltaram(n) { if (n) G.notify(n > 1 ? n + ' coisas que você largou, e ninguém pegou, voltaram para a sua bolsa.' : 'O que você largou, e ninguém pegou, voltou para a sua bolsa.', '#c9b896', 'bag'); }
 
   // ------------------------------------------------------------ ganchos da exploração
   function noMapa(spec) {
@@ -17719,10 +18927,42 @@ const On = (() => {
   // E em cima de alguém
   function pessoa(g) {
     const Mn = Mu(), mudo = Mn.mudo(g), meu = Mn.doGrupo(g.pid), ops = [];
+    let dar = false;
     if (!meu) ops.push(['Convidar para o grupo', [['fn', () => { convida(g.pid); }]]]);
+    ops.push(['Dar alguma coisa', [['fn', () => { dar = true; }]]]);
     ops.push([mudo ? 'Voltar a ouvir' : 'Silenciar', [['fn', () => { silencia(g, !mudo); }]]], ['Nada', [['end']]]);
     const t = G.S.Char.nameOf(g.cls, g.g) + ', nível ' + g.l + '. ' + (meu ? 'Está no seu grupo.' : g.gr ? 'Já está em um grupo.' : 'Está sem grupo.') + (g.fx ? ' Recorde na Fenda Infinita: andar ' + g.fx + '.' : '');
-    G.SC.explore.runScript([['say', 'pessoa', t], ['choice', ops]], { who: 'pessoa', name: g.n, look: g.look });
+    G.SC.explore.runScript([['say', 'pessoa', t], ['choice', ops]], { who: 'pessoa', name: g.n, look: g.look }, () => {
+      if (!dar) return;
+      const E = G.SC.menu.E, cheia = E.naCat(E.cat).some(Chao.podeLargar) || E.CATS.map((q) => q[0]).find((k) => E.naCat(k).some(Chao.podeLargar)); if (cheia && cheia !== true) E.cat = cheia; // já mostra algo que dá para largar
+      G.SC.explore.abreMenu('inv'); G.notify('Escolha o que largar. Cai no chão, perto de ' + g.n + '.', COR.grupo, 'palm');
+    });
+  }
+
+  // ------------------------------------------------------------ largar e pegar
+  const quemPega = () => (!Mu().gente.size ? 'Não há mais ninguém no mundo agora.' : Mu().membros().length ? 'Só o seu grupo pode pegar.' : 'Qualquer pessoa pode pegar.');
+  // o: { it, n } ou { ouro: n }
+  function larga(o) {
+    const r = Chao.larga(o, G.SC.explore.ondeCai());
+    if (!r.ok) { G.A.sfx('error'); G.notify(r.why, '#e43b44'); return false; }
+    G.A.sfx('push'); G.notify('Você largou ' + Chao.nome(r.d) + '. ' + quemPega(), Chao.cor(r.d), Chao.icone(r.d));
+    return true;
+  }
+  // um item da bolsa ou, sem item, ouro. Havendo mais de um, pergunta quanto
+  function querLargar(it) {
+    if (it && !(it.n > 1)) { larga({ it, n: 1 }); return; }
+    if (!it && G.st.gold < 1) { G.A.sfx('error'); G.notify('Você não tem ouro para largar.', '#e43b44'); return; }
+    G.scene.push(G.SC.largar, { it });
+  }
+  function recolhe() {
+    const l = Chao.recolhe();
+    if (l.length) { G.A.sfx('item'); G.notify(l.length > 1 ? l.length + ' coisas voltaram para a sua bolsa.' : 'De volta na bolsa: ' + Chao.nome(l[0]) + '.', '#c9b896', l.length > 1 ? 'palm' : Chao.icone(l[0])); }
+    else G.notify('Alguém está pegando agora o que você largou.', '#c9b896', 'palm');
+  }
+  function pega(d) {
+    const r = Chao.pega(d);
+    if (!r.ok) { G.A.sfx('error'); G.notify(r.why, '#e43b44'); return; }
+    if (r.volta) { G.A.sfx(r.d.ouro ? 'coin' : 'item'); G.notify('De volta na bolsa: ' + Chao.nome(r.d) + '.', Chao.cor(r.d), Chao.icone(r.d)); } else G.A.sfx('click'); // agora é com quem largou
   }
 
   // ------------------------------------------------------------ grupo
@@ -17828,9 +19068,36 @@ const On = (() => {
     }
     const [x, y] = o.toUI(o.P.px + 8, o.P.py - 11); balao(falas, Net().N.me, x, y - 4);
     baloes(falas);
-    if (o.keyCap && o.top && !o.busy && !o.fe && !o.P.moving) { // quem está na minha frente: E conversa
+    if (o.keyCap && o.top && !o.busy && !o.fe && !o.P.moving && !(o.vz && o.vz.d)) { // quem está na minha frente: E conversa
       const [dx, dy] = G.S.World.DIRS[o.P.dir], g = quemEsta([[o.P.x + dx, o.P.y + dy]]), q = g && Mu().outros.get(g.pid);
       if (q) { const [ux, uy] = o.toUI(q.px + 8, q.py - 11); o.keyCap('E', ux - 5, uy - 23); }
+    }
+  }
+  // o que está no chão perto de mim: o nome e, do que dá para pegar agora, de quem é. Cada nome procura em volta
+  // da coisa um lugar que não cubra gente, outras coisas nem outros nomes. Sem lugar, só o que dá para pegar aparece
+  const rotulos = []; // onde cada nome ficou neste quadro: no celular, tocar no nome vale como tocar na coisa
+  const nomeEm = (x, y) => { const q = rotulos.find((r) => x >= r.x - 2 && x <= r.x + r.w + 2 && y >= r.y - 2 && y <= r.y + r.h + 2); return q ? q.id : null; };
+  function chao(o) {
+    rotulos.length = 0; if (o.busy || !o.top) return;
+    const P = o.P, longe = (d) => Math.max(Math.abs(d.x - P.x), Math.abs(d.y - P.y)), todos = Chao.lista(o.M.id).filter((d) => longe(d) <= 4 && !Chao.pedindo(d.id)); if (!todos.length) return;
+    const u = U(), alvo = (o.vz && o.vz.d && o.vz.d.id) || '', postos = [];
+    const caixa = (x, y, X, Y) => { const [a, b] = o.toUI(x, y), [c, d] = o.toUI(X, Y); return { x: a, y: b, w: c - a, h: d - b }; };
+    const corpo = (q) => { if (Math.abs(q.px - P.px) < 90 && Math.abs(q.py - P.py) < 90) postos.push(caixa(q.px + 1, q.py - 8, q.px + 15, q.py + 14)); };
+    corpo(P); for (const e of o.ents) if (e.t === 'npc') corpo(e);
+    for (const q of Mu().outros.values()) { const g = Mu().gente.get(q.pid), [x, y] = o.toUI(q.px + 8, q.py - 11), w = g ? u.tw(g.n) : 0; corpo(q); postos.push({ x: x - (w >> 1), y: y - 10, w, h: 10 }); }
+    for (const d of todos) postos.push(caixa(d.x * 16 + 2, d.y * 16 + 1, d.x * 16 + 14, d.y * 16 + 15));
+    const cobre = (q) => postos.reduce((n, p) => n + Math.max(0, Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y)), 0);
+    for (const d of todos.filter((d) => longe(d) <= 2 || d.id === alvo).sort((a, b) => (b.id === alvo) - (a.id === alvo) || longe(a) - longe(b)).slice(0, 10)) {
+      const meu = d.id === alvo, pode = d.meu || Chao.livre(d), nome = Chao.nome(d), quem = !meu ? '' : d.meu ? 'você largou' : (pode ? 'de ' : 'só para o grupo de ') + Chao.dono(d), tecla = meu && pode ? 14 : 0;
+      const w = Math.max(u.tw(nome) + tecla, u.tw(quem)) + 6, h = quem ? 24 : 12, c = caixa(d.x * 16, d.y * 16, d.x * 16 + 16, d.y * 16 + 16), mx = c.x + (c.w - w) / 2, my = c.y + (c.h - h) / 2;
+      const xs = [mx, c.x, c.x + c.w - w], baixo = xs.map((x) => [x, c.y + c.h + 1]), cima = xs.map((x) => [x, c.y - h]), l = (d.y < P.y ? cima.concat(baixo) : baixo.concat(cima)).concat([[c.x + c.w + 1, my], [c.x - w - 1, my]]);
+      let q = null, m = 1e9; for (const [x, y] of l) { const p = { x: clamp(Math.round(x), 2, Math.max(2, u.W - w - 2)), y: Math.round(y), w, h }, n = cobre(p); if (n < m) { m = n; q = p; } }
+      if (m && !meu) continue;
+      postos.push(q); q.id = d.id; rotulos.push(q); const x = q.x + w / 2, y = q.y + 2;
+      if (meu) u.alpha(0.6, () => u.rect(q.x, q.y, w, h, '#120d1a'));
+      if (tecla) { const tx = Math.round(x - (u.tw(nome) + tecla) / 2); if (o.keyCap) o.keyCap('E', tx, y - 1); else G.Icons.draw('palm', tx, y - 2); }
+      u.text(nome, x + (tecla >> 1), y, Chao.cor(d), { align: 'center' });
+      if (quem) u.text(quem, x, y + 11, pode ? u.C.ink2 : u.C.bad, { align: 'center' });
     }
   }
   // cor do nome do monstro: quanto ele pesa para o herói sozinho
@@ -17884,7 +19151,7 @@ const On = (() => {
   // o: { toUI, keyCap, P, M, ents, top, busy, y, fe, near }
   function hud(o) {
     const u = U();
-    nomes(o); monstros(o); meuGrupo(o.y, o.M.id);
+    chao(o); nomes(o); monstros(o); meuGrupo(o.y, o.M.id);
     conexao(78, u.H - 18);
     const w = Math.min(210, Math.floor(u.W * 0.38)), fala = G.TextField.id === 'fala';
     let yb = u.H - 22;
@@ -17896,7 +19163,7 @@ const On = (() => {
   // celular: os cartões do grupo ficam junto com o do herói, no alto; a conversa, logo acima da missão
   function hudCel(o) {
     const u = U(), pe = o.base < u.H, fala = G.TextField.id === 'fala'; conversaW = 0;
-    nomes(o); monstros(o);
+    chao(o); nomes(o); monstros(o);
     const w = pe ? Math.min(u.W - 8, 250) : Math.floor(u.W * 0.34), l = linhas(w - 8, fala ? 8 : 4, fala ? 0 : 12), yb = pe ? G.SC.explore.fundoCel - 5 : u.H - 112;
     escreve(l, 4, yb - l.length * 11, w, true);
     conviteCel(49); return l.length;
@@ -17958,21 +19225,245 @@ const On = (() => {
     Mu().aviso(t, COR.grupo); if (e.entrou) G.A.sfx('confirm');
   });
   G.on('on:alavanca', () => { G.A.sfx('door'); G.notify('Alguém puxou uma alavanca. Um mecanismo se moveu ao longe.', '#c9b896', 'gear'); G.SC.explore.refresh(); });
+  G.on('on:largou', ({ g, d }) => {
+    const aqui = d.m === Mu().M.mapaId, a = Net().cfg.agora(); if (Mu().mudo(g) || !Chao.livre(d) || !(aqui || Mu().doGrupo(g.pid))) return;
+    if (a - (g.tLargou || 0) > 10000) { g.tLargou = a; g.nLargou = 0; } if (++g.nLargou > 8) return; // largar e recolher sem parar não enche a conversa de ninguém
+    Mu().aviso(g.n + ' largou ' + Chao.nome(d) + (aqui ? ' no chão.' : ' em ' + Mu().lugar(d.m) + '.'), Mu().doGrupo(g.pid) ? COR.grupo : null);
+  });
+  G.on('on:peguei', ({ d, n }) => { G.A.sfx(d.ouro ? 'coin' : 'item'); G.notify('Você pegou ' + Chao.nome(d) + ', de ' + n + '.', Chao.cor(d), Chao.icone(d)); });
+  G.on('on:pegou', ({ d, n }) => { G.A.sfx('confirm'); Mu().aviso(n + ' pegou ' + Chao.nome(d) + ', que você largou.', COR.grupo); });
+  G.on('on:perdi', (e) => {
+    if (e.por === 'dia') { voltaram(e.n); return; }
+    G.A.sfx('error');
+    G.notify(e.por === 'outro' ? (e.n || 'Alguém') + ' pegou primeiro.' : e.por === 'saiu' ? e.n + ' saiu do mundo e levou o que tinha largado.' : e.por === 'calado' ? e.n + ' não respondeu. Tente de novo.' : 'Isso não está mais aqui.', '#c9b896', 'palm');
+  });
   G.on('heroLook', () => { if (jogando()) Mu().perfil(); });
   if (typeof addEventListener === 'function') {
-    addEventListener('pagehide', fechaPagina);
+    addEventListener('pagehide', () => { fechaPagina(); G.S.Conta.envia(); });
     // a página voltou da memória do navegador, já desconectada: recomeça do título
     addEventListener('pageshow', (e) => { if (e.persisted && G.st && G.st.online) { G.st = null; clearInterval(relogio); relogio = null; G.scene.replace(G.SC.title); } });
   }
 
   return {
-    COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, ocupado, noMapa, novoDia, estatua, quemEsta, pessoa, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
+    COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, outroAparelho, ocupado, noMapa, novoDia, estatua, quemEsta, pessoa, quemPega, larga, querLargar, recolhe, pega, nomeEm, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
     abreFala, escFala, linhas, escreve, corFala, conexao, hud, hudCel, balaoEm, falando, conexaoCel, conviteCel, hudLuta, hudLutaCel, mmss, horas, procuraPartilha, temPartilha, botaoPartilha,
     get aba() { return aba; }, herda(a) { if (/^[a-z0-9]{4,12}$/.test(a)) aba = a; }, // a página recarregou sozinha: continua sendo a mesma aba
     get rascunho() { return rascunho; }, get perdeu() { const t = perdeu; perdeu = ''; return t; },
   };
 })();
 G.On = On;
+
+// ==== 39-scene-conta.js ====
+// =====================================================================
+//  ELDORIA · telas da conta — criar, entrar com o código, ver se está
+//  tudo guardado e sair. E a escolha de quem deixou a mesma aventura
+//  aberta aqui e a continuou em outro aparelho.
+//  A lógica toda está em 31-conta.js; aqui só se mostra e se pergunta.
+// =====================================================================
+{
+const u = G.UI, C = u.C, Co = () => G.S.Conta;
+const num = (n, um, varios) => (n === 1 ? um : n + ' ' + varios);
+
+// ------------------------------------------------------------ pedaços de uma janela
+// Cada pedaço diz a altura que pede (h) e se desenha (d). A janela soma as alturas, fica no meio da tela e, se não couber no celular, rola
+const texto = (t, c, folga) => ({ h: (w) => u.wrapH(t, w) + (folga == null ? 6 : folga), d: (x, y, w) => { u.wrap(t, x, y, w, c || C.ink); } });
+// o ponto colorido, o que está acontecendo e, embaixo, a explicação
+function situacao() {
+  const e = Co().estado(); if (!e) return null;
+  return { h: (w) => 13 + (e.d ? u.wrapH(e.d, w - 11) : 0) + 6, d: (x, y, w) => { u.rect(x + 1, y + 2, 5, 5, e.c); u.text(e.t, x + 11, y, e.ok ? C.ink : e.c === C.mute ? C.ink2 : e.c); if (e.d) u.wrap(e.d, x + 11, y + 12, w - 11, C.mute); } };
+}
+// o código em letras grandes; na tela estreita, em duas linhas
+function codigo(c) {
+  const l = (w) => (u.tw(c, 2) + 14 <= w ? [c] : [c.slice(0, 9), c.slice(10)]);
+  return { h: (w) => l(w).length * 22 + 15, d: (x, y, w) => { const q = l(w); u.panel(x, y, w, q.length * 22 + 8, 'inset'); q.forEach((s, i) => u.text(s, x + w / 2, y + 7 + i * 22, C.gold2, { s: 2, align: 'center' })); } };
+}
+// botões: no computador, lado a lado; no celular, um embaixo do outro, ou dois por linha se houver largura.
+// b: { n, fn, ic, forte, dis, col, direto } — direto: só funciona dentro do próprio clique (copiar)
+let feito = null;
+function botoes(...bs) {
+  const cel = u.toque, bh = cel ? 28 : 19, cols = (w) => (cel ? (w >= 290 && bs.length > 1 ? 2 : 1) : bs.length);
+  return { h: (w) => Math.ceil(bs.length / cols(w)) * (bh + 4) + 3, d: (x, y, w) => {
+    const n = cols(w), bw = (w + 4) / n;
+    bs.forEach((b, i) => {
+      const X = Math.round(x + (i % n) * bw), Y = y + Math.floor(i / n) * (bh + 4), W = Math.round(bw) - 4;
+      const r = u.btn(X, Y, W, bh, b.n, { icon: b.ic, sel: b.forte && !b.dis, dis: b.dis, col: b.col }); if (r && b.fn) feito = b.fn;
+      if (!b.direto || b.dis) return;
+      if (cel) { const a = u.visivel(X, Y, W, bh); if (a) G.Cel.poeDireto(Object.assign(a, { fn: b.direto })); } else G.Input.direto = { x: X, y: Y, w: W, h: bh, fn: b.direto };
+    });
+  } };
+}
+// devolve true se a pessoa fechou
+function janela(titulo, ps, o) {
+  o = o || {}; ps = ps.filter(Boolean); feito = null; let fecha = false;
+  if (u.toque) {
+    const W = Math.min(u.W, 420), w = W - 20, alto = ps.reduce((a, p) => a + p.h(w), 0), q = G.Kit.janela(titulo, { w: W, h: alto + 44, semFechar: o.semFechar }); fecha = q.fecha;
+    G.Kit.rola('conta', q.x, q.y, q.w, q.h, (y0) => { let y = y0 + 3; for (const p of ps) { p.d(q.x + 2, y, q.w - 6); y += p.h(q.w - 6); } return y; });
+  } else {
+    const W = Math.min(u.W - 12, o.w || 330), w = W - 26, alto = ps.reduce((a, p) => a + p.h(w), 0), H = alto + 30, x = Math.round((u.W - W) / 2), y0 = Math.max(4, Math.round((u.H - H) / 2)); let y = y0 + 24;
+    u.alpha(0.6, () => u.rect(0, 0, u.W, u.H, '#0a0710')); u.panel(x, y0, W, H); u.title(titulo, x + 3, y0 + 3, W - 6);
+    for (const p of ps) { p.d(x + 13, y, w); y += p.h(w); }
+    fecha = !o.semFechar && !u.atras && G.Input.p('Escape');
+  }
+  if (feito) { const f = feito; feito = null; f(); return false; }
+  return fecha;
+}
+
+// ------------------------------------------------------------ a janela da conta
+// passo: '' (o que couber: sem conta, ou a conta), 'entrar', 'indo' (falando com os servidores), 'nova' (acabou de criar), 'entrou', 'sair'
+let passo = '', cod = '', erro = '', res = null, aberto = false, copiou = -9, vez = 0, indo = '';
+const CO = { mouse: 'free', overlay: true, janela: true, get quieta() { return passo !== 'indo'; } };
+G.SC.conta = CO;
+CO.enter = function () { passo = ''; cod = ''; erro = ''; res = null; aberto = false; copiou = -9; };
+CO.update = function () {};
+const fechar = () => { G.A.sfx('cancel'); G.TextField.close(); G.scene.pop(); };
+const vai = (p) => { passo = p; erro = ''; aberto = false; u.resetScroll('conta'); };
+const noInicio = () => G.scene.has(G.SC.title) && !G.scene.has(G.SC.explore);
+function copia() {
+  const t = Co().codigo, ok = () => { copiou = G.time; G.A.sfx('confirm'); }, nao = () => G.notify('O navegador não deixou copiar. Anote o código.', C.gold2);
+  const velho = () => { try { const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;left:0;top:0;opacity:0'; document.body.appendChild(a); a.select(); a.setSelectionRange(0, t.length); const r = document.execCommand('copy'); a.remove(); G.Render.cv.focus(); if (r) ok(); else nao(); } catch (e) { nao(); } };
+  try { navigator.clipboard.writeText(t).then(ok, velho); } catch (e) { velho(); }
+}
+const copiar = (forte) => ({ n: G.time - copiou < 2.5 && G.time >= copiou ? 'Copiado!' : 'Copiar o código', ic: 'scroll', forte, direto: copia });
+// a conta leva um instante para ser feita: antes disso, a tela diz o que está acontecendo
+function faz(txt, f, bom) {
+  const v = ++vez; vai('indo'); indo = txt; G.TextField.close();
+  setTimeout(() => f().then((r) => { if (v !== vez) return; if (r.ok) { res = r.res; G.A.sfx('save'); vai(bom); } else { vai(bom === 'nova' ? '' : 'entrar'); erro = r.why || ''; if (erro) G.A.sfx('error'); } }, (e) => { if (v !== vez) return; G.showErr(e); vai(''); erro = 'Não deu certo desta vez. Tente de novo.'; }), 60);
+}
+const cria = () => faz('Criando a sua conta…', () => Co().cria(), 'nova');
+const entra = (t) => { cod = t; faz('Procurando a sua conta…', () => Co().entra(t), 'entrou'); };
+function desiste() { vez++; Co().desiste(); vai('entrar'); }
+const jogos = () => { const [a, o] = Co().resumo(), l = []; if (a) l.push(num(a, 'uma aventura', 'aventuras')); if (o) l.push(num(o, 'um personagem online', 'personagens online')); return l.join(' e '); };
+
+const TELAS = {
+  // sem conta neste aparelho
+  fora() {
+    const tem = G.S.Save.any() || G.S.Online.list().some((s) => s.data);
+    return [
+      texto('Com uma conta, seus jogos andam com você: pare no computador e continue no celular, do mesmo ponto.'),
+      texto('Não precisa de e-mail nem de senha. A conta tem um código, e é com ele que você entra nos outros aparelhos.', C.ink2),
+      tem && texto('O que já está salvo neste aparelho continua aqui e também vai para a conta.', C.good),
+      erro && texto(erro, C.bad),
+      botoes({ n: 'Criar conta', ic: 'star', forte: true, fn: cria }, { n: 'Já tenho um código', ic: 'key', fn: () => vai('entrar') }),
+      !u.toque && botoes({ n: 'Fechar', fn: fechar, col: '#2a2236' }),
+    ];
+  },
+  indo() { return [texto(indo, C.gold2), { h: () => 14, d: (x, y, w) => { u.rect(x, y, w, 5, '#0f0b14'); const p = (G.time * 0.7) % 1.3, a = Math.max(0, p - 0.3), b = Math.min(1, p); if (b > a) u.rect(x + a * w, y + 1, (b - a) * w, 3, C.gold); } }, indo[0] === 'P' && botoes({ n: 'Cancelar', fn: desiste })]; },
+  entrar() {
+    const L = Co(), v = cod, campo = { max: 300, filter: (s) => L.mostra(L.limpa(s)), label: 'Código da conta', ph: 'Toque para digitar ou colar', ok: 'Entrar', maiusc: true, enter: entra, esc: (s) => { cod = s; }, blur: (s) => { cod = s; } };
+    return [
+      texto('Digite ou cole o código da sua conta. Ele aparece no aparelho em que você a criou, em Conta.'),
+      { h: () => (u.toque ? 33 : 25), d: (x, y, w) => { cod = u.field('conta', x, y, w, u.toque ? 27 : 19, cod, Object.assign(campo, u.toque ? null : { ph: 'Clique para digitar ou colar' })); } },
+      erro && texto(erro, C.bad),
+      texto('O que já está salvo neste aparelho continua aqui: os jogos dos dois lados se juntam na conta.', C.good),
+      botoes({ n: 'Entrar', ic: 'up', forte: true, dis: !L.limpa(v), fn: () => entra(cod) }, { n: 'Voltar', fn: () => { G.TextField.close(); vai(''); } }),
+    ];
+  },
+  // o código aparece grande, uma vez, logo depois de criar
+  nova() {
+    return [
+      texto('Conta criada! Este é o código dela:', C.gold2),
+      codigo(Co().codigo), botoes(copiar(true)),
+      texto('Anote em um lugar seguro ou mande para você por mensagem. Sem ele não dá para entrar na conta, e ninguém consegue recuperar.'),
+      texto('No outro aparelho: abra o jogo, escolha Conta e depois "Já tenho um código".', C.ink2),
+      texto('Quem tem o código mexe nos seus jogos. Não mostre para outras pessoas.', C.mute),
+      situacao(), botoes({ n: 'Pronto, já guardei', fn: fechar }),
+    ];
+  },
+  entrou() {
+    const r = res || { vieram: [], foram: [], copias: [] }, g = r.copias.filter((k) => k[0] === 'g').length, p = r.copias.length - g, l = [];
+    if (r.vieram.length) l.push(num(r.vieram.length, 'Um jogo veio', 'jogos vieram') + ' da conta para este aparelho.');
+    if (r.foram.length) l.push(num(r.foram.length, 'Um jogo daqui foi', 'jogos daqui foram') + ' para a conta.');
+    return [
+      texto('Pronto, você entrou na sua conta.', C.gold2), jogos() && texto('Agora ela tem ' + jogos() + '.', C.ink, 2), l.length && texto(l.join(' '), C.ink2),
+      g && texto((g === 1 ? 'Dois jogos ocupavam o mesmo espaço. Os dois ficaram: um deles está' : 'Havia jogos no mesmo espaço nos dois aparelhos. Todos ficaram: ' + g + ' estão') + ' nos Guardados, no fim da lista de Continuar.', C.good),
+      p && texto((p === 1 ? 'Um personagem online mudou' : p + ' personagens online mudaram') + ' de espaço, para nenhum ficar por cima de outro.', C.good),
+      situacao(), botoes(...(noInicio() && Co().resumo()[0] ? [{ n: 'Ver meus jogos', ic: 'save', forte: true, fn: () => { G.scene.pop(); G.scene.push(G.SC.saveui, { mode: 'load', title: 'Continuar' }); } }] : []), { n: 'Fechar', fn: fechar }),
+    ];
+  },
+  dentro() {
+    const L = Co(), j = jogos();
+    return [
+      situacao(), texto(j ? 'Nesta conta: ' + j + '.' : 'Ainda não há nenhum jogo nesta conta.', C.ink2),
+      codigo(aberto ? L.codigo : '****-****-****-****'), botoes({ n: aberto ? 'Esconder' : 'Mostrar o código', ic: 'eye', fn: () => { aberto = !aberto; } }, copiar()),
+      texto('Com este código você entra na conta em outro aparelho: lá, escolha Conta e depois "Já tenho um código". Não mostre para outras pessoas.', C.mute),
+      botoes({ n: 'Sair da conta', ic: 'exit', fn: () => vai('sair') }, { n: 'Fechar', fn: fechar }),
+    ];
+  },
+  sair() {
+    const L = Co();
+    return [
+      texto('Sair da conta neste aparelho? Seus jogos continuam aqui e também na conta, mas param de andar juntos.'),
+      L.N.falta > 0 && texto('Ainda falta guardar na conta o que você jogou por último. Se sair agora, isso fica só neste aparelho.', C.bad),
+      texto('Para voltar, você vai precisar do código:', C.ink2, 3), codigo(L.codigo), botoes(copiar(), { n: 'Sair da conta', ic: 'exit', col: '#4a1f2a', fn: () => { L.sai(); vai(''); G.notify('Você saiu da conta. Seus jogos continuam neste aparelho.', C.ink2, 'key'); } }), botoes({ n: 'Ficar', forte: true, fn: () => vai('') }),
+    ];
+  },
+  // no link publicado, a conta é a da pessoa no Claude
+  claude() {
+    const j = jogos();
+    return [
+      situacao(), texto('Aqui, seus jogos ficam guardados na sua própria conta do Claude. Não precisa de código.'),
+      texto('Para continuar no celular ou em outro computador, abra este mesmo link lá, com a mesma conta do Claude.', C.ink2),
+      j && texto('Guardados nela: ' + j + '.', C.ink2), botoes({ n: 'Fechar', fn: fechar }),
+    ];
+  },
+  procurando() { return [situacao(), texto('Os jogos deste aparelho já podem ser abertos. Quando a sua conta do Claude responder, os dos outros aparelhos aparecem também.', C.ink2), botoes({ n: 'Fechar', fn: fechar })]; },
+  sozinho() { return [situacao(), botoes({ n: 'Fechar', fn: fechar })]; },
+};
+function qual() {
+  const L = Co(); if (passo === 'indo') return 'indo';
+  if (L.tipo === 'claude') return 'claude'; if (L.fase === 'procurando') return 'procurando'; if (L.sem) return 'sozinho';
+  if (L.tem) return passo === 'nova' || passo === 'entrou' || passo === 'sair' ? passo : 'dentro';
+  return passo === 'entrar' ? 'entrar' : 'fora';
+}
+CO.draw = function () {
+  const q = qual(); if (!janela('Conta', TELAS[q]())) return;
+  if (q === 'indo') { if (indo[0] === 'P') desiste(); } else if (q === 'entrar' || q === 'sair') { G.A.sfx('cancel'); G.TextField.close(); vai(''); } else fechar();
+};
+
+// ------------------------------------------------------------ nas outras telas
+const abre = () => { G.A.unlock(); G.scene.push(G.SC.conta); };
+G.Conta = {
+  abre,
+  // tela de título do computador: um botão pequeno no canto, com o estado da conta
+  botao(x, y) {
+    const e = Co().estado(), t = e ? e.t : 'Entrar ou criar conta', w = u.tw(t) + (e ? 34 : 25);
+    if (u.btn(x, y, w, 17, t, { icon: 'key', left: 1, tip: e ? e.d || 'Seus jogos aparecem em todo aparelho em que você entrar nesta conta' : 'Para continuar no celular o que você começou aqui' })) abre();
+    if (e) u.rect(x + w - 11, y + 6, 5, 5, e.c);
+  },
+  // celular: o ponto colorido por cima de um botão comum
+  ponto(x, y, w, h) { const e = Co().estado(); if (e) u.rect(x + w - 13, y + Math.floor(h / 2) - 2, 5, 5, e.c); },
+  // uma linha: o ponto e o que está acontecendo. Devolve a altura
+  linha(x, y, w) { const e = Co().estado(); if (!e) return 0; u.rect(x, y + 2, 5, 5, e.c); return u.wrap(e.t, x + 9, y, w - 9, e.ok ? C.ink2 : e.c === C.mute ? C.ink2 : e.c); },
+  // enquanto a conta é conferida, ao abrir o jogo. Devolve true se a pessoa não quis esperar
+  esperando(titulo, fecha) { let r = false; if (janela(titulo, [situacao(), texto('Se você jogou em outro aparelho, o que há de novo já aparece aqui.', C.ink2), botoes({ n: 'Abrir sem esperar', fn: () => { r = true; } }, { n: 'Voltar', fn: fecha })])) fecha(); return r; },
+};
+
+// ------------------------------------------------------------ a mesma aventura, em dois aparelhos
+// O jogo ficou aberto aqui e a pessoa seguiu jogando em outro lugar. Nada se perde: o caminho que ela não escolher vai para os Guardados
+const OU = { mouse: 'free', overlay: true, janela: true, quieta: true };
+G.SC.outro = OU;
+let lido = null, meta = null, saindo = false;
+OU.enter = function () { lido = null; saindo = false; u.resetScroll('conta'); G.A.sfx('item'); };
+OU.update = function () {};
+const quando = (at) => { const d = new Date(at), n = (v) => String(v).padStart(2, '0'), h = n(d.getHours()) + ':' + n(d.getMinutes()), dia = (q) => new Date(q).toDateString() === d.toDateString(); return dia(Date.now()) ? 'hoje às ' + h : dia(Date.now() - 864e5) ? 'ontem às ' + h : 'em ' + n(d.getDate()) + '/' + n(d.getMonth() + 1) + ' às ' + h; };
+const cartao = (t, m, sub, forte) => ({ h: () => 45, d: (x, y, w) => {
+  u.rect(x, y, w, 40, forte ? '#8f6c3a' : C.insetEdge); u.rect(x + 1, y + 1, w - 2, 38, C.inset);
+  u.img(G.R.Chars.one(m.look ? G.S.Look.clean(m.look, m.cls) : G.LOOKS[m.cls] || G.LOOKS.guerreiro), 0, 0, 16, 24, x + 9, y + 8, 1);
+  u.text(u.fit(t, w - 90), x + 34, y + 5, forte ? C.gold2 : C.ink); u.text('nível ' + m.lvl, x + w - 8, y + 5, C.blue, { align: 'right' }); u.text(u.fit(m.place || '', w - 42), x + 34, y + 16, C.ink2); u.text(u.fit(sub, w - 42), x + 34, y + 27, C.mute);
+} });
+OU.draw = function () {
+  const L = Co(), o = L.outro; if (saindo) return; if (!o) { G.scene.pop(); return; } // resolveu-se sozinho
+  if (lido !== o.d) { lido = o.d; meta = o.d.meta && o.d.meta.cls ? o.d.meta : (G.S.Save.read(o.k) || {}).meta; if (!meta) { G.scene.pop(); return; } }
+  const s = G.st, m = G.D.MAPS[s.world.map], la = L.onde(o.ap, 'em'), aqui = { cls: s.hero.cls, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : '' }, h = (t) => Math.floor(t / 3600) + 'h' + String(Math.floor((t % 3600) / 60)).padStart(2, '0') + ' de jogo';
+  janela('A aventura continuou ' + la, [
+    texto('Você seguiu com ' + s.hero.name + ' ' + la + ' enquanto o jogo estava aberto aqui. De onde quer continuar?'),
+    cartao(la[0].toUpperCase() + la.slice(1), meta, 'salvo ' + quando(o.d.at) + ' · ' + h(meta.time || 0), true), cartao('Nesta tela', aqui, h(s.time)),
+    texto('O outro caminho não se perde: fica nos Guardados, no fim da lista de Continuar.', C.ink2),
+    botoes({ n: 'Continuar de lá', ic: 'up', forte: true, fn: () => { saindo = true; G.Render.startTrans('fade', 0.6, () => { if (L.vai()) { G.scene.replace(G.SC.explore); return; } saindo = false; G.notify('Não consegui abrir. Tente de novo.', C.bad); }); } },
+      { n: 'Ficar nesta tela', fn: () => { if (L.fica()) { G.scene.pop(); G.notify('O outro caminho ficou nos Guardados.', '#5fd3c7', 'save'); } else G.notify('Este navegador está sem espaço para guardar os dois. Apague um guardado antigo.', C.bad); } }),
+  ], { semFechar: true });
+};
+} // fim do escopo
 
 // ==== 39-scene-misc.js ====
 // =====================================================================
@@ -18214,20 +19705,26 @@ TR.draw = function () {
 // ------------------------------------------------------------ SALVAR / CARREGAR
 const SV = { mouse: 'free', overlay: true };
 G.SC.saveui = SV;
-let svMode = 'save', svTitle = '', svConfirm = null, svMsg = '';
-SV.enter = function (arg) { svMode = (arg && arg.mode) || 'save'; svTitle = (arg && arg.title) || (svMode === 'save' ? 'Salvar jogo' : 'Carregar jogo'); svConfirm = null; svMsg = ''; svLista = null; };
+let svMode = 'save', svTitle = '', svConfirm = null, svMsg = '', svPressa = false;
+SV.enter = function (arg) { svMode = (arg && arg.mode) || 'save'; svTitle = (arg && arg.title) || (svMode === 'save' ? 'Salvar jogo' : 'Carregar jogo'); svConfirm = null; svMsg = ''; svLista = null; svPressa = false; G.UI.resetScroll('salvos'); };
 SV.update = function () {};
-function slotLabel(s) { return s === 'auto' ? 'Automático' : 'Espaço ' + s; }
+const slotLabel = (s) => G.S.Save.nome(s);
+G.on('conta', () => { svLista = null; });
 const grava = (slot) => { G.S.Save.write(slot); svConfirm = null; svLista = null; svMsg = 'Jogo salvo em ' + slotLabel(slot) + '.'; G.A.sfx('save'); G.showSaveIcon(); };
 const carrega = (slot) => { if (G.S.Save.load(slot)) { G.A.sfx('confirm'); G.Render.startTrans('fade', 0.6, () => { G.scene.replace(G.SC.explore); }); } };
 let svLista = null, svT = -9;
-function salvos() { if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list(); svT = G.time; } return svLista; } // relidos de tempos em tempos, e não a cada quadro
+// relidos de tempos em tempos, e não a cada quadro. Os Guardados vêm depois dos espaços, e só na hora de carregar
+function salvos() { if (!svLista || G.time - svT > 2 || G.time < svT) { svLista = G.S.Save.list().filter((s) => !(svMode === 'save' && s.slot === 'auto')).concat(svMode === 'save' ? [] : G.S.Save.guardados()); for (const s of svLista) s.de = s.data ? G.S.Conta.origem(s.slot) : ''; svT = G.time; } return svLista; }
+const eGuardado = (s) => s.slot[0] === 'g', GUARDADOS = 'Aventuras que deram lugar a outra. Continuar uma delas não apaga nenhuma.';
+const apagaG = (slot) => { G.S.Save.apaga(slot); svConfirm = null; svLista = null; G.A.sfx('cancel'); };
+const volta = () => { G.A.sfx('cancel'); G.scene.pop(); };
 function salvosCel() { // o cartão inteiro é o botão
   const u = U(), K = G.Kit, C = u.C, q = K.janela(svTitle); if (q.fecha) { sai(); return; }
-  const l = salvos().filter((s) => !(svMode === 'save' && s.slot === 'auto')), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
+  const tudo = salvos(), l = tudo.filter((s) => !eGuardado(s)), gs = tudo.filter(eGuardado), cols = q.w >= 400 ? 2 : 1, cw = Math.floor((q.w + 4) / cols);
   K.rola('salvos', q.x, q.y, q.w, q.h, (y0) => {
     if (svMode === 'save') y0 += u.wrap('Escolha onde guardar a aventura.', q.x + 3, y0 + 1, q.w - 6, C.ink2) + 5;
-    l.forEach(({ slot, data }, i) => {
+    else { const a = G.Conta.linha(q.x + 4, y0 + 2, q.w - 8); if (a) y0 += a + 6; }
+    const cartao = ({ slot, data, de }, i) => {
       const X = q.x + (i % cols) * cw, Y = y0 + Math.floor(i / cols) * 56, w = cw - 4, m = data && data.meta, vivo = svMode === 'save' || !!data;
       const toca = vivo && u.click(X, Y, w, 53), a = vivo && u.hover(X, Y, w, 53) && u.mdown;
       u.rect(X, Y, w, 53, vivo ? '#8f6c3a' : '#3a2f48'); u.rect(X + 1, Y + 1, w - 2, 51, a ? C.btnH : vivo ? '#2b2238' : '#1a1423');
@@ -18237,35 +19734,46 @@ function salvosCel() { // o cartão inteiro é o botão
         const cls = G.S.Char.nameOf(m.cls, m.g), nome = m.nome && m.nome !== cls ? m.nome : cls, tm = Math.floor(m.time / 3600) + 'h' + String(Math.floor((m.time % 3600) / 60)).padStart(2, '0'), D = new Date(data.at), dois = (n) => String(n).padStart(2, '0');
         u.clip(X + 5, Y + 5, 34, 43, () => u.img(G.R.Chars.one(m.look ? G.S.Look.clean(m.look, m.cls) : G.LOOKS[m.cls] || G.LOOKS.guerreiro), 0, 0, 16, 24, X + 6, Y + 6, 2));
         u.text(slotLabel(slot), X + w - 6, Y + 5, C.gold, { align: 'right' }); u.text(u.fit(nome, w - 58 - u.tw(slotLabel(slot))), X + 45, Y + 5, C.ink);
-        u.text(u.fit((nome !== cls ? cls + ', ' : '') + 'nível ' + m.lvl, w - 52), X + 45, Y + 17, C.ink2); u.text(u.fit(m.place || '', w - 52), X + 45, Y + 28, C.ink2);
+        u.text(u.fit((nome !== cls ? cls + ', ' : '') + 'nível ' + m.lvl, w - 52), X + 45, Y + 17, C.ink2); u.text(u.fit((m.place || '') + (de ? ' · ' + de : ''), w - 52), X + 45, Y + 28, C.ink2);
         u.text(u.fit(tm + ' de jogo · ' + dois(D.getDate()) + '/' + dois(D.getMonth() + 1) + ' às ' + dois(D.getHours()) + ':' + dois(D.getMinutes()), w - 52), X + 45, Y + 39, C.mute);
       }
       if (!toca) return; G.A.sfx('click');
       const feito = () => { grava(slot); G.notify(svMsg, C.good, 'save'); };
-      if (svMode !== 'save') carrega(slot); else if (!data) feito();
+      if (slot[0] === 'g') G.folha({ t: (m.nome || 'Aventura') + ', nível ' + m.lvl, ic: 'save', linhas: 'Continuar esta aventura? A que está no automático vem para os Guardados, se ainda não estiver em outro espaço.', acoes: [{ n: 'Continuar', ic: 'up', forte: true, fn: () => carrega(slot) }, { n: 'Apagar', col: '#4a1f2a', fn: () => G.folha({ t: 'Apagar esta aventura?', ic: 'skull', linhas: G.S.Conta.tem ? 'Ela some para sempre, aqui e nos outros aparelhos da conta.' : 'Ela some para sempre deste aparelho.', acoes: [{ n: 'Apagar para sempre', col: '#7a1f2a', fn: () => apagaG(slot) }], fechar: 'Manter' }) }] });
+      else if (svMode !== 'save') carrega(slot); else if (!data) feito();
       else G.folha({ t: 'Gravar por cima?', ic: 'save', linhas: 'O que está salvo em ' + slotLabel(slot) + ' dá lugar ao jogo de agora.', acoes: [{ n: 'Salvar aqui', forte: true, fn: feito }], fechar: 'Cancelar' });
-    });
-    return y0 + Math.ceil(l.length / cols) * 56;
+    };
+    l.forEach(cartao); y0 += Math.ceil(l.length / cols) * 56; if (!gs.length) return y0;
+    y0 = K.secao('Guardados', q.x, y0 + 2, q.w - 4); y0 += u.wrap(GUARDADOS, q.x + 4, y0, q.w - 12, C.mute) + 4;
+    gs.forEach(cartao); return y0 + Math.ceil(gs.length / cols) * 56;
   });
 }
 SV.janela = SV.quieta = true;
 SV.draw = function () {
+  if (svMode === 'load' && !svPressa && G.S.Conta.espera()) { if (G.Conta.esperando(svTitle, volta)) svPressa = true; return; }
   if (U().toque) { salvosCel(); return; }
-  const u = U(), f = frame(svTitle, 420, 250);
-  let y = f.y + 22;
-  for (const { slot, data } of salvos()) {
-    if (svMode === 'save' && slot === 'auto') continue;
-    u.panel(f.x + 8, y, f.w - 16, 38, 'inset');
+  const u = U(), f = frame(svTitle, 420, 250), l = salvos(), ng = l.filter(eGuardado).length;
+  // sem guardados, tudo cabe na janela; com eles, a lista rola
+  const total = l.length * 42 + (ng ? 27 : 0) - 4, h = f.h - 50, off = ng ? u.scroll('salvos', f.x + 6, f.y + 21, f.w - 10, h, total) : 0;
+  let y = f.y + 22 - off;
+  const linhas = () => { for (const { slot, data, de } of l) {
+    if (slot[0] === 'g' && l.find(eGuardado).slot === slot) { u.text('Guardados', f.x + 12, y + 3, u.C.gold); u.text(u.fit(GUARDADOS, f.w - 40), f.x + 12, y + 14, u.C.mute); y += 27; }
+    if (ng && (y > f.y + 21 + h || y < f.y - 20)) { y += 42; continue; }
+    u.panel(f.x + 8, y, f.w - (ng ? 21 : 16), 38, 'inset');
     u.text(slotLabel(slot), f.x + 14, y + 5, u.C.gold);
     if (data) {
       const m = data.meta, cls = G.S.Char.nameOf(m.cls, m.g), nome = m.nome && m.nome !== cls ? m.nome + ', ' + cls : cls;
       u.img(G.R.Chars.one(m.look ? G.S.Look.clean(m.look, m.cls) : G.LOOKS[m.cls] || G.LOOKS.guerreiro), 0, 0, 16, 24, f.x + 70, y + 7, 1);
       u.text(u.fit(nome + ' · Nível ' + m.lvl + ' · ' + m.place, f.w - 190), f.x + 90, y + 5, u.C.ink);
       const tm = Math.floor(m.time / 3600) + 'h' + String(Math.floor((m.time % 3600) / 60)).padStart(2, '0');
-      u.text(u.fit(tm + ' · ' + new Date(data.at).toLocaleString('pt-BR') + (m.quest ? ' · ' + m.quest : ''), f.w - 190), f.x + 90, y + 17, u.C.mute);
+      u.text(u.fit(tm + ' · ' + new Date(data.at).toLocaleString('pt-BR') + (de ? ' · ' + de : '') + (m.quest ? ' · ' + m.quest : ''), f.w - 190), f.x + 90, y + 17, u.C.mute);
     } else u.text('— vazio —', f.x + 90, y + 11, u.C.mute);
-    const bx = f.x + f.w - 96;
-    if (svMode === 'save') {
+    const bx = f.x + f.w - (ng ? 100 : 96);
+    if (slot[0] === 'g') {
+      const conf = svConfirm === slot;
+      if (u.btn(bx, y + 3, 82, 15, conf ? 'Manter' : 'Carregar')) { if (conf) svConfirm = null; else carrega(slot); }
+      if (u.btn(bx, y + 20, 82, 15, conf ? 'Apagar mesmo' : 'Apagar', { sel: conf, tip: conf ? (G.S.Conta.tem ? 'Some para sempre, aqui e nos outros aparelhos da conta' : 'Some para sempre deste aparelho') : null })) { if (conf) apagaG(slot); else svConfirm = slot; }
+    } else if (svMode === 'save') {
       const conf = svConfirm === slot;
       if (u.btn(bx, y + 10, 82, 18, conf ? 'Confirmar?' : 'Salvar', { sel: conf })) {
         if (data && !conf) svConfirm = slot;
@@ -18275,9 +19783,10 @@ SV.draw = function () {
       if (u.btn(bx, y + 10, 82, 18, 'Carregar')) carrega(slot);
     }
     y += 42;
-  }
-  if (svMsg) u.text(svMsg, f.x + 12, f.y + f.h - 19, u.C.good);
-  if (closeBtn(f, 'Voltar')) { G.A.sfx('cancel'); G.scene.pop(); }
+  } };
+  if (ng) u.clip(f.x + 6, f.y + 21, f.w - 10, h, linhas); else linhas();
+  if (svMsg) u.text(svMsg, f.x + 12, f.y + f.h - 19, u.C.good); else if (svMode === 'load') G.Conta.linha(f.x + 12, f.y + f.h - 19, f.w - 90);
+  if (closeBtn(f, 'Voltar')) volta();
 };
 // ------------------------------------------------------------ DERROTA
 const GO = { mouse: 'free' };
@@ -18477,7 +19986,7 @@ EN.draw = function () {
 // =====================================================================
 //  ELDORIA · saguão do modo online — os três personagens online, quem está
 //  jogando agora e a criação de um personagem novo (do zero ou a partir de
-//  um herói da história)
+//  um herói da história). E, no fim, a janela que pergunta quanto largar.
 // =====================================================================
 {
 const LO = { mouse: 'free' };
@@ -18485,9 +19994,10 @@ G.SC.online = LO;
 const Ol = () => G.S.Online;
 let t = 0, slots = [], historia = [], apaga = null, para = null, fonte = null, aviso = '';
 // lê os salvamentos uma vez, e não a cada quadro
-function le() { slots = Ol().list(); historia = G.S.Save.list().filter((s) => s.data && s.data.st && s.data.st.hero && !s.data.st.online); }
+function le() { slots = Ol().list(); historia = G.S.Save.list().concat(G.S.Save.guardados()).filter((s) => s.data && s.data.st && s.data.st.hero && !s.data.st.online); }
+G.on('conta', () => { if (G.scene.has(LO)) le(); });
 LO.enter = function (arg) {
-  t = 0; apaga = null; para = null; fonte = null;
+  t = 0; G.S.Conta.envia(); apaga = null; para = null; fonte = null;
   aviso = G.On.perdeu;
   G.On.abreSaguao();
   le();
@@ -18537,8 +20047,8 @@ function cartao(s, x, y, w, h) {
     if (u.btn(x + w - 62, by, 54, 17, 'Manter')) apaga = null;
     return;
   }
-  const uso = G.On.ocupado(s.slot);
-  if (u.btn(x + w - 90, by, 82, 17, 'Entrar', { icon: 'up', left: 1, sel: !uso, dis: uso, tip: uso ? 'Este personagem está aberto em outra aba' : null })) some(() => entra(s.slot));
+  const uso = G.On.ocupado(s.slot), ve = G.S.Conta.espera();
+  if (u.btn(x + w - 90, by, 82, 17, 'Entrar', { icon: 'up', left: 1, sel: !uso && !ve, dis: uso || ve, tip: uso ? 'Este personagem está aberto em outra aba' : null })) some(() => entra(s.slot));
   if (u.btn(x + w - 144, by, 50, 17, 'Apagar', { dis: uso })) apaga = s.slot;
 }
 // ------------------------------------------------------------ herói da história como ponto de partida
@@ -18553,7 +20063,7 @@ function importa(x, y, w, h) {
       if (u.btn(x + 8, yy, w - 20, rh - 4, '') && u.my > y + 22 && u.my < y + h - 4) fonte = s;
       u.img(G.R.Chars.one(rosto(m)), 0, 0, 16, 24, x + 14, yy + 3, 1);
       u.text(u.fit(n + (c ? ' · ' + c : ''), w - 110), x + 36, yy + 5, u.C.ink); u.text('nível ' + m.lvl, x + w - 18, yy + 5, u.C.blue, { align: 'right' });
-      u.text(u.fit((s.slot === 'auto' ? 'Salvamento automático' : 'Espaço ' + s.slot) + ' · ' + m.place, w - 60), x + 36, yy + 17, u.C.mute);
+      u.text(u.fit((s.slot === 'auto' ? 'Salvamento automático' : G.S.Save.nome(s.slot)) + ' · ' + m.place, w - 60), x + 36, yy + 17, u.C.mute);
     }));
   } else {
     const m = fonte.data.meta, [n, c] = quem(m);
@@ -18607,7 +20117,7 @@ function saguaoCel() {
     return yy + 2 + u.wrap('Seu apelido, sua aparência e o que você escreve aparecem para todos no mundo. Não compartilhe dados pessoais.', X + 4, yy + 2, W - 10, C.mute) + 4;
   };
   const cartoes = (X, y0, W) => {
-    let yy = y0;
+    let yy = y0; const a = G.Conta.linha(X + 4, yy + 2, W - 8); if (a) yy += a + 6;
     for (const sl of slots) {
       const d = sl.data, m = d && d.meta, uso = d && G.On.ocupado(sl.slot), ht = 50, toca = u.click(X, yy, W, ht), a = u.hover(X, yy, W, ht) && u.mdown;
       u.rect(X, yy, W, ht, m ? '#8f6c3a' : '#3a2f48'); u.rect(X + 1, yy + 1, W - 2, ht - 2, a ? C.btnH : m ? '#2b2238' : '#1d1728'); u.rect(X + 5, yy + 5, 34, 40, '#15111d');
@@ -18628,7 +20138,7 @@ function saguaoCel() {
 function convida(x, y, w) { if (!G.Kit.aberta()) G.On.botaoPartilha(x, y, w, 28); }
 function novo(slot) {
   const ac = [{ n: 'Criar do zero', ic: 'star', forte: true, fn: () => some(() => G.scene.replace(G.SC.create, { online: slot })) }];
-  if (historia.length) ac.push({ n: 'Usar herói da história', ic: 'book', fn: () => G.folha({ t: 'Qual herói?', ic: 'book', linhas: 'Depois de entrar, os dois ficam separados: o que acontece com um não muda o outro.', acoes: historia.map((f) => { const m = f.data.meta, [n] = quem(m); return { n: n + ', nível ' + m.lvl + (f.slot === 'auto' ? ' (automático)' : ' (espaço ' + f.slot + ')'), fn: () => copia(slot, f) }; }) }) });
+  if (historia.length) ac.push({ n: 'Usar herói da história', ic: 'book', fn: () => G.folha({ t: 'Qual herói?', ic: 'book', linhas: 'Depois de entrar, os dois ficam separados: o que acontece com um não muda o outro.', acoes: historia.map((f) => { const m = f.data.meta, [n] = quem(m); return { n: n + ', nível ' + m.lvl + ' (' + G.S.Save.nome(f.slot).toLowerCase() + ')', fn: () => copia(slot, f) }; }) }) });
   G.folha({ t: 'Novo personagem', ic: 'star', linhas: 'Níveis, itens e habilidades do mundo online são separados dos da história.' + (historia.length ? ' Você pode começar com um herói que já tem.' : ''), acoes: ac });
 }
 function copia(slot, f) {
@@ -18637,9 +20147,9 @@ function copia(slot, f) {
     acoes: [{ n: 'Começar do nível 1', fn: () => vai('zero') }, { n: 'Levar uma cópia (nível ' + m.lvl + ')', fn: () => vai('copia') }], fechar: 'Cancelar' });
 }
 function abrePers(slot, m, uso) {
-  const [n, c] = quem(m);
-  G.folha({ t: n + ', nível ' + m.lvl, look: rosto(m), sub: c || 'Sem apelido', linhas: [{ t: 'Está em ' + m.place + '.' }, { t: tempo(m.time) + ' jogadas · ' + fmtGold(m.gold || 0) + ' de ouro' + (m.fenda > 1 ? ' · Fenda: andar ' + m.fenda : ''), c: G.UI.C.ink2 }].concat(uso ? [{ t: 'Este personagem está aberto em outra aba.', c: G.UI.C.bad }] : []),
-    acoes: [{ n: 'Entrar no mundo', ic: 'up', forte: !uso, dis: uso, fn: () => some(() => entra(slot)) }, { n: 'Apagar personagem', dis: uso, col: '#4a1f2a', fn: () => G.folha({ t: 'Apagar ' + n + '?', ic: 'skull', linhas: 'O personagem some para sempre deste aparelho.', acoes: [{ n: 'Apagar para sempre', col: '#7a1f2a', fn: () => { Ol().erase(slot); le(); G.A.sfx('cancel'); } }], fechar: 'Manter' }) }] });
+  const [n, c] = quem(m); uso = uso || G.S.Conta.espera();
+  G.folha({ t: n + ', nível ' + m.lvl, look: rosto(m), sub: c || 'Sem apelido', linhas: [{ t: 'Está em ' + m.place + '.' }, { t: tempo(m.time) + ' jogadas · ' + fmtGold(m.gold || 0) + ' de ouro' + (m.fenda > 1 ? ' · Fenda: andar ' + m.fenda : ''), c: G.UI.C.ink2 }].concat(!uso ? [] : G.S.Conta.espera() ? [{ t: 'Um instante: a conta está sendo conferida.', c: G.UI.C.gold }] : [{ t: 'Este personagem está aberto em outra aba.', c: G.UI.C.bad }]),
+    acoes: [{ n: 'Entrar no mundo', ic: 'up', forte: !uso, dis: uso, fn: () => some(() => entra(slot)) }, { n: 'Apagar personagem', dis: uso, col: '#4a1f2a', fn: () => G.folha({ t: 'Apagar ' + n + '?', ic: 'skull', linhas: G.S.Conta.tem ? 'O personagem some para sempre, aqui e nos outros aparelhos da conta.' : 'O personagem some para sempre deste aparelho.', acoes: [{ n: 'Apagar para sempre', col: '#7a1f2a', fn: () => { Ol().erase(slot); le(); G.A.sfx('cancel'); } }], fechar: 'Manter' }) }] });
 }
 LO.draw = function () {
   const u = G.UI;
@@ -18650,11 +20160,59 @@ LO.draw = function () {
   const w = Math.min(u.W - 16, 660), x = Math.round(u.W / 2 - w / 2), lw = Math.floor(w * 0.6), y = 44, h = u.H - y - 40;
   u.text(u.fit('Um mundo de exploração, masmorras e monstros para jogar com outras pessoas.', w), u.W / 2, 29, u.C.ink2, { align: 'center' });
   if (para) importa(x, y, lw, h);
-  else { const ch = Math.floor((h - 8) / 3); slots.forEach((s, i) => cartao(s, x, y + i * (ch + 4), lw, ch)); }
+  else { // três espaços; a conta pode ter trazido mais personagens, e aí a lista rola
+    const ch = Math.floor((h - 8) / 3), mais = slots.length > 3, off = mais ? u.scroll('pers', x, y, lw, h, slots.length * (ch + 4) - 4) : 0;
+    const f = () => slots.forEach((s, i) => { const yy = y + i * (ch + 4) - off; if (yy < y + h && yy + ch > y) cartao(s, x, yy, lw - (mais ? 6 : 0), ch); });
+    if (mais) u.clip(x, y, lw, h, f); else f();
+  }
   mundo(x + lw + 6, y, w - lw - 6, h);
   if (u.btn(x, u.H - 32, 90, 22, 'Voltar')) volta();
   const pw = G.On.botaoPartilha(x + w - 122, u.H - 32, 122, 22) ? 130 : 0;
-  if (aviso) u.wrap(aviso, x + 100, u.H - 31, w - 100 - pw, u.C.bad, { maxLines: 2 });
+  if (aviso) u.wrap(aviso, x + 100, u.H - 31, w - 100 - pw, u.C.bad, { maxLines: 2 }); else G.Conta.linha(x + 100, u.H - 25, w - 100 - pw);
+};
+} // fim do escopo
+// =====================================================================
+//  largar parte de uma pilha ou do ouro: quanto?
+// =====================================================================
+{
+const LA = { mouse: 'free', overlay: true, janela: true, quieta: true };
+G.SC.largar = LA;
+let it = null, n = 1, dig = ''; // dig: o número que está sendo digitado
+const tem = () => (it ? it.n : Math.min(G.st.gold, G.S.Chao.MAX_OURO)), poe = (v) => { n = clamp(Math.floor(v) || 0, 1, Math.max(1, tem())); };
+const passos = () => { const t = tem(); return t <= 20 ? [1, 5] : t <= 300 ? [1, 10] : t <= 3000 ? [10, 100] : t <= 30000 ? [100, 1000] : [1000, 10000]; };
+const muda = (v) => { dig = ''; poe(n === 1 && v > 1 ? v : n + v); }; // de 1 para 10, e não para 11
+LA.enter = function (arg) { it = (arg && arg.it) || null; dig = ''; poe(it ? 1 : Math.min(50, tem())); };
+LA.tampa = () => G.SC.menu.tampa(); // fica por cima do menu
+const sai = () => { G.A.sfx('cancel'); G.scene.pop(); };
+function solta() { G.scene.pop(); G.On.larga(it ? { it, n } : { ouro: n }); }
+LA.update = function () {
+  const I = G.Input, [a, b] = passos();
+  if (!(tem() > 0) || (it && !G.st.inv.includes(it))) { G.scene.pop(); return; }
+  for (let i = 0; i < 10; i++) if (I.p('Digit' + i) || I.p('Numpad' + i)) { dig = (dig + i).replace(/^0+/, '').slice(0, 5); poe(+dig); }
+  if (I.p('Backspace')) { dig = String(n).slice(0, -1); poe(+dig); }
+  if (I.p('ArrowRight')) muda(a); if (I.p('ArrowLeft')) muda(-a); if (I.p('ArrowUp')) muda(b); if (I.p('ArrowDown')) muda(-b);
+  if (I.wheel) muda(-Math.sign(I.wheel) * a);
+  if (I.p('Enter') || I.p('NumpadEnter')) solta(); else if (I.p('Escape')) sai();
+};
+LA.draw = function () {
+  const u = G.UI, cel = u.toque, C = u.C, S = G.S.Items, b = it && S.base(it), t = tem(), [p0, p1] = passos(); if (!(t > 0)) return;
+  const W = Math.min(u.W - 8, cel ? 290 : 266), bh = cel ? 28 : 18, H = (cel ? 26 : 20) + 30 + bh * 3 + 12 + 26, sinal = (v) => (v < 0 ? '−' : '+') + (Math.abs(v) >= 1000 ? Math.abs(v) / 1000 + ' mil' : Math.abs(v));
+  let x, y, w;
+  if (cel) { const q = G.Kit.janela('Largar no chão', { w: W, h: H + 8 }); if (q.fecha) { sai(); return; } x = q.x; y = q.y; w = q.w; } else { u.alpha(0.6, () => u.rect(0, 0, u.W, u.H, '#0a0710')); x = Math.round((u.W - W) / 2); y = Math.round((u.H - H) / 2); u.panel(x, y, W, H); u.title('Largar no chão', x + 3, y + 3, W - 6); x += 10; y += 22; w = W - 20; }
+  G.Icons.draw(it ? (G.Icons.has(b.ic) ? b.ic : 'quest') : 'coin', x + 2, y + 3);
+  u.text(u.fit(it ? S.name(it) : 'Ouro', w - 22), x + 20, y, it ? C.ink : C.gold); u.text('Você tem ' + fmtGold(it ? t : G.st.gold), x + 20, y + 11, C.mute); y += 27;
+  // quanto
+  const g = Math.floor(w * 0.19), m = w - g * 4 - 8;
+  [[-p1, 0], [-p0, g + 2]].forEach(([v, dx]) => { if (u.btn(x + dx, y, g, bh, sinal(v), { dis: n <= 1 })) muda(v); });
+  [[p0, g * 2 + m + 6], [p1, g * 3 + m + 8]].forEach(([v, dx]) => { if (u.btn(x + dx, y, g, bh, sinal(v), { dis: n >= t })) muda(v); });
+  u.rect(x + g * 2 + 4, y, m, bh, C.insetEdge); u.rect(x + g * 2 + 5, y + 1, m - 2, bh - 2, C.inset); u.text(fmtGold(n), x + g * 2 + 4 + m / 2, y + Math.floor((bh - 9) / 2), C.gold2, { align: 'center' });
+  y += bh + 3;
+  const h3 = Math.floor((w - 4) / 3); [['Um', 1], ['Metade', Math.ceil(t / 2)], [!it && t < G.st.gold ? 'Máximo' : 'Tudo', t]].forEach(([s, v], i) => { if (u.btn(x + i * (h3 + 2), y, i < 2 ? h3 : w - 2 * (h3 + 2), bh, s, { sel: n === v && (i === 2 || t > 2 || !i) })) { dig = ''; poe(v); } });
+  y += bh + 5;
+  u.wrap(G.On.quemPega() + ' O que sobrar volta para a bolsa quando você sair.', x + 1, y, w - 2, C.ink2, { maxLines: 2 }); y += 25;
+  const mm = Math.floor((w - 4) / 2);
+  if (u.btn(x, y, mm, bh, 'Largar', { sel: true, tip: 'Enter' })) { solta(); return; }
+  if (u.btn(x + mm + 4, y, w - mm - 4, bh, 'Cancelar', { tip: 'Esc' })) sai();
 };
 } // fim do escopo
 
@@ -18804,6 +20362,8 @@ LO.draw = function () {
     etapa(() => G.Cel.quadro(dt));
     G.UI.begin();
     if (top && top.update) top.update(dt);
+    // a mesma aventura seguiu em outro aparelho: pergunta assim que der para parar
+    if (G.S.Conta.outro && !G.Render.trans && !G.Kit.aberta() && !G.TextField.id && (top === G.SC.menu || (top === G.SC.explore && top.livre())) && G.scene.top === top) { guarda(); if (G.S.Conta.outro) G.scene.push(G.SC.outro); }
     if (G.st && G.scene.top !== G.SC.title) G.st.time += dt;
     if (G.time - tGuarda > 60 || G.time < tGuarda) { if (top === G.SC.explore || top === G.SC.menu) guarda(); else if (G.time < tGuarda) tGuarda = G.time; }
   }
@@ -18922,8 +20482,10 @@ LO.draw = function () {
   const daHistoria = () => G.st && !G.st.online && !G.inBattle && G.scene.has(G.SC.explore) && (G.SC.explore.livre() || G.scene.has(G.SC.menu));
   function guarda() { try { if (!Soc.aberto && ruim < 0.2 && daHistoria() && !G.D.MAPS[G.st.world.map].noSave) { G.S.Save.quieto(); tGuarda = G.time; } } catch (e) { console.warn('salvar', e); } }
   G.guarda = (s) => { if (G.time - tGuarda > s) guarda(); }; // ao fechar o menu: itens trocados e pontos gastos não esperam o próximo minuto
-  document.addEventListener('visibilitychange', () => { if (document.hidden) guarda(); else voltou = true; if (G.Cel.on) G.A.pausa(document.hidden); });
-  addEventListener('pagehide', guarda);
+  // ao sair, o que ainda não foi para a conta vai na hora. O personagem online também é gravado: o celular pode fechar a página escondida sem avisar
+  function despede() { guarda(); etapa(() => { if (G.st && G.st.online && !G.inBattle) G.S.Online.write(); G.S.Conta.envia(); }); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) despede(); else voltou = true; if (G.Cel.on) G.A.pausa(document.hidden); });
+  addEventListener('pagehide', despede);
 
   // ---------- o navegador parou de pedir quadros ----------
   // Quando a placa de vídeo reinicia, o Firefox apaga a janela inteira e pode não pedir mais nenhum quadro: tudo fica escuro e parado até
@@ -18959,7 +20521,7 @@ LO.draw = function () {
     if (G.TextField.id) { G.TextField.fim(false); return true; }
     if (G.Kit.aberta()) { G.Kit.fecha(); G.A.sfx('cancel'); return true; }
     if (t === S.title && t.inicio()) return false;
-    if ([S.title, S.menu, S.shop, S.inn, S.guild, S.trainer, S.saveui, S.skin, S.create, S.online].includes(t) || (t === S.explore && t.livre()) || (t === S.battle && t.escolhendo())) G.Input.down.Escape = true;
+    if ([S.title, S.menu, S.shop, S.inn, S.guild, S.trainer, S.saveui, S.skin, S.create, S.online, S.largar, S.conta].includes(t) || (t === S.explore && t.livre()) || (t === S.battle && t.escolhendo())) G.Input.down.Escape = true;
     else G.notify('Aperte Voltar de novo para sair do jogo.', '#c9b896', 'exit');
     return true;
   }
@@ -19020,6 +20582,7 @@ LO.draw = function () {
     G.A.applyVol && G.A.applyVol();
     const b = document.getElementById('boot'); if (b) b.remove();
     G.Render.cv.focus();
+    etapa(() => { G.S.Save.adota(); G.S.Conta.liga(); });
     G.scene.replace(G.SC.title);
     G.pronto = true;
     requestAnimationFrame(frame);

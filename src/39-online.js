@@ -36,13 +36,20 @@ const On = (() => {
   function trava() {
     const s = Ol().slot; if (!s) return true;
     if (ocupado(s)) { // a outra aba está com a cópia mais nova: saio sem gravar por cima
-      perdeu = 'Este personagem foi aberto em outra aba deste navegador, então ele saiu desta aqui.';
-      Mu().sairDoGrupo(); Mu().parar(); Ol().leave(true); G.inBattle = false;
-      G.TextField.close(); G.Render.trans = null; G.scene.replace(G.SC.online);
+      tira('Este personagem foi aberto em outra aba deste navegador, então ele saiu desta aqui.');
       return false;
     }
     G.S.Save.lsSet(TRAVA + s, JSON.stringify([aba, Date.now()]));
     return true;
+  }
+  function tira(por) {
+    perdeu = por; Mu().sairDoGrupo(); Mu().parar(); Ol().leave(true); G.inBattle = false;
+    G.TextField.close(); G.Kit.fecha(); G.Render.trans = null; G.scene.replace(G.SC.online);
+  }
+  // a conta trouxe este mesmo personagem jogado, ou apagado, em outro aparelho (31-conta.js). onde: "no celular"
+  function outroAparelho(onde, apagado) {
+    if (!jogando()) return; solta();
+    tira(apagado ? 'Este personagem foi apagado ' + onde + '.' : 'Você continuou com este personagem ' + onde + ', então ele saiu daqui. O que ele fez lá já está neste aparelho.');
   }
   function solta() { const s = Ol().slot, t = s && lida(s); if (t && t[0] === aba) G.S.Save.lsDel(TRAVA + s); }
 
@@ -64,15 +71,19 @@ const On = (() => {
     abreSaguao(); trava();
     tSalva = Date.now(); calado = ms() + 7000; rascunho = '';
     Mu().jogar();
+    voltaram(Chao.voltou);
     return { ok: true };
   }
   // volta ao saguão
   function sai(semGravar) {
     G.TextField.close(); G.inBattle = false;
+    if (!semGravar) voltaram(Chao.recolhe(true).length);
     Mu().sairDoGrupo(); Mu().parar();
     solta(); Ol().leave(semGravar);
   }
-  function fechaPagina() { if (!jogando()) { if (relogio) Mu().sair(); return; } Ol().write(); solta(); Mu().sair(); }
+  function fechaPagina() { if (!jogando()) { if (relogio) Mu().sair(); return; } Chao.recolhe(true); Ol().write(); solta(); Mu().sair(); }
+  // coisas largadas que ninguém pegou
+  function voltaram(n) { if (n) G.notify(n > 1 ? n + ' coisas que você largou, e ninguém pegou, voltaram para a sua bolsa.' : 'O que você largou, e ninguém pegou, voltou para a sua bolsa.', '#c9b896', 'bag'); }
 
   // ------------------------------------------------------------ ganchos da exploração
   function noMapa(spec) {
@@ -96,10 +107,42 @@ const On = (() => {
   // E em cima de alguém
   function pessoa(g) {
     const Mn = Mu(), mudo = Mn.mudo(g), meu = Mn.doGrupo(g.pid), ops = [];
+    let dar = false;
     if (!meu) ops.push(['Convidar para o grupo', [['fn', () => { convida(g.pid); }]]]);
+    ops.push(['Dar alguma coisa', [['fn', () => { dar = true; }]]]);
     ops.push([mudo ? 'Voltar a ouvir' : 'Silenciar', [['fn', () => { silencia(g, !mudo); }]]], ['Nada', [['end']]]);
     const t = G.S.Char.nameOf(g.cls, g.g) + ', nível ' + g.l + '. ' + (meu ? 'Está no seu grupo.' : g.gr ? 'Já está em um grupo.' : 'Está sem grupo.') + (g.fx ? ' Recorde na Fenda Infinita: andar ' + g.fx + '.' : '');
-    G.SC.explore.runScript([['say', 'pessoa', t], ['choice', ops]], { who: 'pessoa', name: g.n, look: g.look });
+    G.SC.explore.runScript([['say', 'pessoa', t], ['choice', ops]], { who: 'pessoa', name: g.n, look: g.look }, () => {
+      if (!dar) return;
+      const E = G.SC.menu.E, cheia = E.naCat(E.cat).some(Chao.podeLargar) || E.CATS.map((q) => q[0]).find((k) => E.naCat(k).some(Chao.podeLargar)); if (cheia && cheia !== true) E.cat = cheia; // já mostra algo que dá para largar
+      G.SC.explore.abreMenu('inv'); G.notify('Escolha o que largar. Cai no chão, perto de ' + g.n + '.', COR.grupo, 'palm');
+    });
+  }
+
+  // ------------------------------------------------------------ largar e pegar
+  const quemPega = () => (!Mu().gente.size ? 'Não há mais ninguém no mundo agora.' : Mu().membros().length ? 'Só o seu grupo pode pegar.' : 'Qualquer pessoa pode pegar.');
+  // o: { it, n } ou { ouro: n }
+  function larga(o) {
+    const r = Chao.larga(o, G.SC.explore.ondeCai());
+    if (!r.ok) { G.A.sfx('error'); G.notify(r.why, '#e43b44'); return false; }
+    G.A.sfx('push'); G.notify('Você largou ' + Chao.nome(r.d) + '. ' + quemPega(), Chao.cor(r.d), Chao.icone(r.d));
+    return true;
+  }
+  // um item da bolsa ou, sem item, ouro. Havendo mais de um, pergunta quanto
+  function querLargar(it) {
+    if (it && !(it.n > 1)) { larga({ it, n: 1 }); return; }
+    if (!it && G.st.gold < 1) { G.A.sfx('error'); G.notify('Você não tem ouro para largar.', '#e43b44'); return; }
+    G.scene.push(G.SC.largar, { it });
+  }
+  function recolhe() {
+    const l = Chao.recolhe();
+    if (l.length) { G.A.sfx('item'); G.notify(l.length > 1 ? l.length + ' coisas voltaram para a sua bolsa.' : 'De volta na bolsa: ' + Chao.nome(l[0]) + '.', '#c9b896', l.length > 1 ? 'palm' : Chao.icone(l[0])); }
+    else G.notify('Alguém está pegando agora o que você largou.', '#c9b896', 'palm');
+  }
+  function pega(d) {
+    const r = Chao.pega(d);
+    if (!r.ok) { G.A.sfx('error'); G.notify(r.why, '#e43b44'); return; }
+    if (r.volta) { G.A.sfx(r.d.ouro ? 'coin' : 'item'); G.notify('De volta na bolsa: ' + Chao.nome(r.d) + '.', Chao.cor(r.d), Chao.icone(r.d)); } else G.A.sfx('click'); // agora é com quem largou
   }
 
   // ------------------------------------------------------------ grupo
@@ -205,9 +248,36 @@ const On = (() => {
     }
     const [x, y] = o.toUI(o.P.px + 8, o.P.py - 11); balao(falas, Net().N.me, x, y - 4);
     baloes(falas);
-    if (o.keyCap && o.top && !o.busy && !o.fe && !o.P.moving) { // quem está na minha frente: E conversa
+    if (o.keyCap && o.top && !o.busy && !o.fe && !o.P.moving && !(o.vz && o.vz.d)) { // quem está na minha frente: E conversa
       const [dx, dy] = G.S.World.DIRS[o.P.dir], g = quemEsta([[o.P.x + dx, o.P.y + dy]]), q = g && Mu().outros.get(g.pid);
       if (q) { const [ux, uy] = o.toUI(q.px + 8, q.py - 11); o.keyCap('E', ux - 5, uy - 23); }
+    }
+  }
+  // o que está no chão perto de mim: o nome e, do que dá para pegar agora, de quem é. Cada nome procura em volta
+  // da coisa um lugar que não cubra gente, outras coisas nem outros nomes. Sem lugar, só o que dá para pegar aparece
+  const rotulos = []; // onde cada nome ficou neste quadro: no celular, tocar no nome vale como tocar na coisa
+  const nomeEm = (x, y) => { const q = rotulos.find((r) => x >= r.x - 2 && x <= r.x + r.w + 2 && y >= r.y - 2 && y <= r.y + r.h + 2); return q ? q.id : null; };
+  function chao(o) {
+    rotulos.length = 0; if (o.busy || !o.top) return;
+    const P = o.P, longe = (d) => Math.max(Math.abs(d.x - P.x), Math.abs(d.y - P.y)), todos = Chao.lista(o.M.id).filter((d) => longe(d) <= 4 && !Chao.pedindo(d.id)); if (!todos.length) return;
+    const u = U(), alvo = (o.vz && o.vz.d && o.vz.d.id) || '', postos = [];
+    const caixa = (x, y, X, Y) => { const [a, b] = o.toUI(x, y), [c, d] = o.toUI(X, Y); return { x: a, y: b, w: c - a, h: d - b }; };
+    const corpo = (q) => { if (Math.abs(q.px - P.px) < 90 && Math.abs(q.py - P.py) < 90) postos.push(caixa(q.px + 1, q.py - 8, q.px + 15, q.py + 14)); };
+    corpo(P); for (const e of o.ents) if (e.t === 'npc') corpo(e);
+    for (const q of Mu().outros.values()) { const g = Mu().gente.get(q.pid), [x, y] = o.toUI(q.px + 8, q.py - 11), w = g ? u.tw(g.n) : 0; corpo(q); postos.push({ x: x - (w >> 1), y: y - 10, w, h: 10 }); }
+    for (const d of todos) postos.push(caixa(d.x * 16 + 2, d.y * 16 + 1, d.x * 16 + 14, d.y * 16 + 15));
+    const cobre = (q) => postos.reduce((n, p) => n + Math.max(0, Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y)), 0);
+    for (const d of todos.filter((d) => longe(d) <= 2 || d.id === alvo).sort((a, b) => (b.id === alvo) - (a.id === alvo) || longe(a) - longe(b)).slice(0, 10)) {
+      const meu = d.id === alvo, pode = d.meu || Chao.livre(d), nome = Chao.nome(d), quem = !meu ? '' : d.meu ? 'você largou' : (pode ? 'de ' : 'só para o grupo de ') + Chao.dono(d), tecla = meu && pode ? 14 : 0;
+      const w = Math.max(u.tw(nome) + tecla, u.tw(quem)) + 6, h = quem ? 24 : 12, c = caixa(d.x * 16, d.y * 16, d.x * 16 + 16, d.y * 16 + 16), mx = c.x + (c.w - w) / 2, my = c.y + (c.h - h) / 2;
+      const xs = [mx, c.x, c.x + c.w - w], baixo = xs.map((x) => [x, c.y + c.h + 1]), cima = xs.map((x) => [x, c.y - h]), l = (d.y < P.y ? cima.concat(baixo) : baixo.concat(cima)).concat([[c.x + c.w + 1, my], [c.x - w - 1, my]]);
+      let q = null, m = 1e9; for (const [x, y] of l) { const p = { x: clamp(Math.round(x), 2, Math.max(2, u.W - w - 2)), y: Math.round(y), w, h }, n = cobre(p); if (n < m) { m = n; q = p; } }
+      if (m && !meu) continue;
+      postos.push(q); q.id = d.id; rotulos.push(q); const x = q.x + w / 2, y = q.y + 2;
+      if (meu) u.alpha(0.6, () => u.rect(q.x, q.y, w, h, '#120d1a'));
+      if (tecla) { const tx = Math.round(x - (u.tw(nome) + tecla) / 2); if (o.keyCap) o.keyCap('E', tx, y - 1); else G.Icons.draw('palm', tx, y - 2); }
+      u.text(nome, x + (tecla >> 1), y, Chao.cor(d), { align: 'center' });
+      if (quem) u.text(quem, x, y + 11, pode ? u.C.ink2 : u.C.bad, { align: 'center' });
     }
   }
   // cor do nome do monstro: quanto ele pesa para o herói sozinho
@@ -261,7 +331,7 @@ const On = (() => {
   // o: { toUI, keyCap, P, M, ents, top, busy, y, fe, near }
   function hud(o) {
     const u = U();
-    nomes(o); monstros(o); meuGrupo(o.y, o.M.id);
+    chao(o); nomes(o); monstros(o); meuGrupo(o.y, o.M.id);
     conexao(78, u.H - 18);
     const w = Math.min(210, Math.floor(u.W * 0.38)), fala = G.TextField.id === 'fala';
     let yb = u.H - 22;
@@ -273,7 +343,7 @@ const On = (() => {
   // celular: os cartões do grupo ficam junto com o do herói, no alto; a conversa, logo acima da missão
   function hudCel(o) {
     const u = U(), pe = o.base < u.H, fala = G.TextField.id === 'fala'; conversaW = 0;
-    nomes(o); monstros(o);
+    chao(o); nomes(o); monstros(o);
     const w = pe ? Math.min(u.W - 8, 250) : Math.floor(u.W * 0.34), l = linhas(w - 8, fala ? 8 : 4, fala ? 0 : 12), yb = pe ? G.SC.explore.fundoCel - 5 : u.H - 112;
     escreve(l, 4, yb - l.length * 11, w, true);
     conviteCel(49); return l.length;
@@ -335,15 +405,27 @@ const On = (() => {
     Mu().aviso(t, COR.grupo); if (e.entrou) G.A.sfx('confirm');
   });
   G.on('on:alavanca', () => { G.A.sfx('door'); G.notify('Alguém puxou uma alavanca. Um mecanismo se moveu ao longe.', '#c9b896', 'gear'); G.SC.explore.refresh(); });
+  G.on('on:largou', ({ g, d }) => {
+    const aqui = d.m === Mu().M.mapaId, a = Net().cfg.agora(); if (Mu().mudo(g) || !Chao.livre(d) || !(aqui || Mu().doGrupo(g.pid))) return;
+    if (a - (g.tLargou || 0) > 10000) { g.tLargou = a; g.nLargou = 0; } if (++g.nLargou > 8) return; // largar e recolher sem parar não enche a conversa de ninguém
+    Mu().aviso(g.n + ' largou ' + Chao.nome(d) + (aqui ? ' no chão.' : ' em ' + Mu().lugar(d.m) + '.'), Mu().doGrupo(g.pid) ? COR.grupo : null);
+  });
+  G.on('on:peguei', ({ d, n }) => { G.A.sfx(d.ouro ? 'coin' : 'item'); G.notify('Você pegou ' + Chao.nome(d) + ', de ' + n + '.', Chao.cor(d), Chao.icone(d)); });
+  G.on('on:pegou', ({ d, n }) => { G.A.sfx('confirm'); Mu().aviso(n + ' pegou ' + Chao.nome(d) + ', que você largou.', COR.grupo); });
+  G.on('on:perdi', (e) => {
+    if (e.por === 'dia') { voltaram(e.n); return; }
+    G.A.sfx('error');
+    G.notify(e.por === 'outro' ? (e.n || 'Alguém') + ' pegou primeiro.' : e.por === 'saiu' ? e.n + ' saiu do mundo e levou o que tinha largado.' : e.por === 'calado' ? e.n + ' não respondeu. Tente de novo.' : 'Isso não está mais aqui.', '#c9b896', 'palm');
+  });
   G.on('heroLook', () => { if (jogando()) Mu().perfil(); });
   if (typeof addEventListener === 'function') {
-    addEventListener('pagehide', fechaPagina);
+    addEventListener('pagehide', () => { fechaPagina(); G.S.Conta.envia(); });
     // a página voltou da memória do navegador, já desconectada: recomeça do título
     addEventListener('pageshow', (e) => { if (e.persisted && G.st && G.st.online) { G.st = null; clearInterval(relogio); relogio = null; G.scene.replace(G.SC.title); } });
   }
 
   return {
-    COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, ocupado, noMapa, novoDia, estatua, quemEsta, pessoa, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
+    COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, outroAparelho, ocupado, noMapa, novoDia, estatua, quemEsta, pessoa, quemPega, larga, querLargar, recolhe, pega, nomeEm, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
     abreFala, escFala, linhas, escreve, corFala, conexao, hud, hudCel, balaoEm, falando, conexaoCel, conviteCel, hudLuta, hudLutaCel, mmss, horas, procuraPartilha, temPartilha, botaoPartilha,
     get aba() { return aba; }, herda(a) { if (/^[a-z0-9]{4,12}$/.test(a)) aba = a; }, // a página recarregou sozinha: continua sendo a mesma aba
     get rascunho() { return rascunho; }, get perdeu() { const t = perdeu; perdeu = ''; return t; },

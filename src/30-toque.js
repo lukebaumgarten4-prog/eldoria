@@ -222,7 +222,7 @@ const Cel = (() => {
     }
     const o = TF.o, frase = !!o.frase;
     barra.ok.textContent = o.ok || 'OK'; barra.el.placeholder = o.label || '';
-    barra.el.setAttribute('enterkeyhint', frase ? 'send' : 'done'); barra.el.setAttribute('autocapitalize', frase ? 'sentences' : 'words'); barra.el.setAttribute('autocorrect', frase ? 'on' : 'off'); barra.el.spellcheck = frase;
+    barra.el.setAttribute('enterkeyhint', frase ? 'send' : 'done'); barra.el.setAttribute('autocapitalize', frase ? 'sentences' : o.maiusc ? 'characters' : 'words'); barra.el.setAttribute('autocorrect', frase ? 'on' : 'off'); barra.el.spellcheck = frase;
     barra.style.display = 'flex';
     return barra.el;
   }

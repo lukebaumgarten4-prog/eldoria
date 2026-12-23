@@ -6,7 +6,7 @@
 
 **RPG em pixel art com 12 classes, história completa e um mundo online para explorar masmorras com os amigos.**
 
-Roda no navegador do computador e do celular, sem instalar nada e sem criar conta.
+Roda no navegador do computador e do celular, sem instalar nada. Com uma conta, que é opcional, o mesmo jogo segue com você nos dois.
 
 <a href="https://lukebaumgarten4-prog.github.io/eldoria/"><img src="imagens/jogar.png" alt="Jogar agora" width="352"></a>
 
@@ -17,7 +17,7 @@ Roda no navegador do computador e do celular, sem instalar nada e sem criar cont
 ![Online: grupos de até 4](https://img.shields.io/badge/online-grupos%20de%20at%C3%A9%204-2a6fb0)
 ![Idioma: português](https://img.shields.io/badge/idioma-portugu%C3%AAs%20%28BR%29-68386c)
 
-[O jogo](#o-jogo) · [Jogar com os amigos](#amigos) · [Classes](#classes) · [Regiões](#regioes) · [Telas](#telas) · [Controles](#controles) · [No celular](#celular) · [Baixar](#baixar) · [Perguntas](#perguntas) · [Para quem programa](#programar)
+[O jogo](#o-jogo) · [Jogar com os amigos](#amigos) · [Classes](#classes) · [Regiões](#regioes) · [Telas](#telas) · [Controles](#controles) · [No celular](#celular) · [Conta](#conta) · [Baixar](#baixar) · [Perguntas](#perguntas) · [Para quem programa](#programar)
 
 </div>
 
@@ -43,7 +43,7 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 <tr><td><b>Inimigos</b></td><td>63 criaturas, 17 delas chefes</td></tr>
 <tr><td><b>Equipamento</b></td><td>armas, armaduras e acessórios em 5 raridades, com ferreiros para aprimorar</td></tr>
 <tr><td><b>Conversas</b></td><td>escolhas de verdade e testes de atributo no d20</td></tr>
-<tr><td><b>Salvamento</b></td><td>automático, com cópia de reserva, mais 3 espaços para salvar quando quiser</td></tr>
+<tr><td><b>Salvamento</b></td><td>automático, com cópia de reserva, mais 3 espaços para salvar quando quiser e uma conta para continuar em outro aparelho</td></tr>
 </table>
 
 <a name="amigos"></a>
@@ -54,14 +54,15 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 2. Na tela inicial, cada um escolhe **Jogar online** e cria um personagem. Quem já tem um herói na história pode começar com uma cópia dele.
 3. Todos chegam ao **Bastião da Fenda**. Fique de frente para um amigo, aperte `E` e escolha **Convidar para o grupo**. Ele aperta `G` para aceitar. No celular, toque no amigo para abrir as mesmas opções, e ele toca em **Aceitar**.
 4. Saiam pelo portão sul e explorem. Quando alguém do grupo aperta `F` (no celular, **Lutar**) perto de um monstro, quem estiver por perto entra na mesma luta.
+5. Quer dar um item ou ouro para um amigo? Abra a bolsa com `I` e clique em **Largar**: a coisa cai no chão. Ele chega perto e aperta `E` para pegar. No celular, toque no item, escolha **Largar no chão**, e o amigo toca na coisa.
 
 <table>
 <tr>
-<td width="50%"><img src="imagens/online.png" alt="Quatro jogadores conversando na praça do Bastião da Fenda"></td>
+<td width="50%"><img src="imagens/online.png" alt="Quatro jogadores na praça do Bastião da Fenda, com um cajado, poções e ouro largados no chão"></td>
 <td width="50%"><img src="imagens/masmorra.png" alt="Quatro jogadores enfrentando juntos a chefe de uma masmorra"></td>
 </tr>
 <tr>
-<td align="center">A praça do Bastião da Fenda</td>
+<td align="center">Itens e ouro largados para os amigos na praça do Bastião</td>
 <td align="center">O grupo contra a chefe da primeira masmorra</td>
 </tr>
 </table>
@@ -80,6 +81,8 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 - O mundo é um só: qualquer pessoa com o link pode entrar, e todos leem a conversa. Não escreva telefone, endereço nem senha. O botão **Silenciar** esconde as mensagens de alguém.
 - O personagem online e o herói da história são separados. O nível e os itens de um não mudam o outro.
 - Ninguém precisa deixar o computador ligado. O jogo usa quatro servidores de mensagens públicos e gratuitos ao mesmo tempo. Se um cair, os outros continuam.
+- Em grupo, só o grupo pode pegar o que você larga. Sem grupo, qualquer pessoa pode. Cabem até 12 coisas suas no chão ao mesmo tempo, e itens de missão não podem ser largados.
+- O que ninguém pegar volta para a sua bolsa quando você sai do mundo online. O botão **Recolher** traz tudo de volta na hora.
 - As masmorras e os baús mudam todos os dias, às 6h (horário de Brasília).
 - Também dá para jogar o modo online sozinho.
 
@@ -166,6 +169,8 @@ Só no modo online:
 
 | Tecla | O que faz |
 |:---:|---|
+| `E` | pegar algo que alguém largou; de frente para uma pessoa: convidar, dar alguma coisa ou silenciar |
+| `I` | abrir a bolsa, com os botões **Largar** e **Largar ouro** |
 | `Enter` | conversar com todos |
 | `Tab` | ver quem está no mundo, o grupo e a conversa |
 | `G` | aceitar um convite de grupo |
@@ -187,7 +192,8 @@ O link é o mesmo. O jogo reconhece o celular ou o tablet sozinho e troca as tel
 |---|---|
 | Arrastar o direcional | andar |
 | Tocar no chão, numa pessoa, num baú ou num monstro | ir até lá e falar, abrir ou lutar |
-| **Agir** | falar, abrir ou examinar o que está na frente |
+| Tocar no que um amigo largou, ou no nome da coisa, no modo online | ir até lá e pegar |
+| **Agir** | falar, abrir, pegar ou examinar o que está na frente |
 | **Lutar** | começar a luta com um monstro próximo |
 | **Menu**, **Bolsa**, **Mapa** e **Missões** | abrir cada tela |
 | Segurar um botão | ler o que ele faz |
@@ -199,6 +205,26 @@ O link é o mesmo. O jogo reconhece o celular ou o tablet sozinho e troca as tel
 - O jogo salva sozinho a cada minuto de exploração e quando você troca de aplicativo.
 - Nas opções dá para mudar o tamanho das letras, desligar a vibração e economizar bateria.
 - Para abrir em tela cheia, como um aplicativo, use **Adicionar à tela inicial** no menu do navegador.
+
+<a name="conta"></a>
+
+## <img src="imagens/icones/escudo.png" alt="" width="24"> Continuar em outro aparelho
+
+Com uma conta, você para no computador e continua no celular, do mesmo ponto. Não precisa de e-mail nem de senha: a conta tem um código.
+
+1. No aparelho onde estão os seus jogos, clique em **Entrar ou criar conta**, no canto da tela inicial (no celular, **Conta**), e depois em **Criar conta**.
+2. Copie o código, parecido com `XXXX-XXXX-XXXX-XXXX`, e guarde em um lugar seguro.
+3. Espere aparecer **Tudo guardado na conta**.
+4. No outro aparelho, abra o mesmo link, escolha **Conta**, **Já tenho um código**, e cole o código.
+
+**Bom saber**
+
+- O que já estava salvo em cada aparelho continua lá. Os jogos dos dois lados se juntam na conta.
+- Se dois jogos ocupam o mesmo espaço, os dois ficam: um deles vai para os **Guardados**, no fim da lista de **Continuar**. O mesmo vale para a aventura anterior quando você começa outra.
+- Vão para a conta as aventuras da história e os personagens online.
+- Sem internet, o jogo salva no aparelho e manda para a conta quando a ligação voltar.
+- Quem tem o código mexe nos seus jogos. Não mostre para outras pessoas. Se você perder o código, ele aparece em **Conta** nos aparelhos em que você já entrou. Fora isso, ninguém consegue recuperar.
+- Os jogos ficam em sete servidores públicos e gratuitos ao mesmo tempo, trancados com a chave que sai do código. Quem cuida dos servidores não consegue ler, mas também não promete guardar para sempre. Cada aparelho tem a sua cópia completa.
 
 <a name="baixar"></a>
 
@@ -226,13 +252,16 @@ Ele mostra o endereço que os outros aparelhos da mesma rede devem abrir, pareci
 ## <img src="imagens/icones/aviso.png" alt="" width="24"> Perguntas comuns
 
 **Onde fica o meu progresso?**<br>
-No navegador em que você joga. Em outro navegador ou aparelho, o jogo começa do zero: a história que você começou no computador não aparece no celular. Limpar os dados do site apaga os salvamentos.
+No navegador em que você joga e, se você criar uma, também na [conta](#conta). Sem conta, cada navegador tem os seus jogos, e limpar os dados do site apaga os salvamentos.
 
 **A tela ficou preta ou o jogo travou. Perdi tudo?**<br>
 Não. O jogo salva sozinho a cada minuto de exploração e guarda uma cópia de reserva. Quando algo dá errado, ele tenta se consertar. Se não conseguir, abre um painel para você continuar, voltar ao último salvamento ou acordar na última cidade. Se nem o painel aparecer, feche a página, abra de novo e escolha **Continuar**.
 
 **A janela inteira do navegador apagou por um instante. O que foi isso?**<br>
 A placa de vídeo do computador reiniciou. O jogo grava o progresso, espera a imagem voltar e continua de onde estava, em poucos segundos. Se isso acontecer com frequência, também em outros jogos, vale atualizar o programa (driver) da placa de vídeo.
+
+**Entrei na conta, mas o jogo do outro aparelho não apareceu. E agora?**<br>
+Abra o jogo no outro aparelho, com internet, e espere aparecer **Tudo guardado na conta**. Se aparecer "Jogo desatualizado", recarregue a página. No iPhone, o jogo adicionado à tela de início pode pedir o código de novo.
 
 **Dá para jogar no celular?**<br>
 Sim, e no tablet também. Veja [No celular](#celular).
@@ -242,6 +271,9 @@ Os testes foram feitos no Google Chrome e, no computador, também no Firefox. Pa
 
 **O cursor sumiu. E agora?**<br>
 Durante a exploração, o jogo esconde o mouse, e ele volta nas batalhas e nos menus. Para mudar isso, aperte `Esc`, abra **Sistema** e depois **Configurações**.
+
+**Não consigo pegar o que meu amigo largou. Por quê?**<br>
+Se aparecer "só para o grupo de" e o nome dele, entre no grupo. Se vocês não veem nada no chão, alguém está com a versão antiga do jogo aberta: recarreguem a página.
 
 **O modo online não conecta. O que faço?**<br>
 Algumas redes de escola ou de trabalho bloqueiam esse tipo de conexão. Tente em outra rede.
@@ -258,16 +290,14 @@ src/             o código, separado em módulos
 build.js         junta os módulos de src/ no index.html
 serve.js         servidor para jogar na mesma rede
 mensageiro.js    liga os jogadores do modo online no serve.js
-tests/           testes automáticos e o robô que joga a história
+tests/           testes automáticos
 imagens/         as imagens desta página
 ```
 
 | Comando | O que faz |
 |---|---|
 | `npm run build` | monta o `index.html` |
-| `npm test` | monta o jogo e confere regras, mapas, missões, combate e modo online |
-| `npm run robo` | um robô joga a história num Chrome invisível (precisa do Chrome instalado) |
-| `node tests/robo/historia.js mago 1 0 galaxy` | o mesmo robô joga o capítulo 1 tocando na tela, como num celular |
+| `npm test` | monta o jogo e confere regras, mapas, missões, combate, conta e modo online |
 | `npm start` | liga o servidor de casa; depois é só abrir `http://localhost:8290` |
 
 É preciso ter o Node.js 22 ou mais novo. Não há nada para instalar com `npm install`.

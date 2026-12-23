@@ -24,8 +24,14 @@ class Rede {
     this.recados++; this.bytes += txt.length; this.maior = Math.max(this.maior, txt.length);
     for (const x of this.cs) if (x.canais.has(n)) for (let i = 0; i < this.o.copias; i++) {
       if (this.rnd() < this.o.perda) continue;
-      this.fila.push({ t: this.agora + this.o.min + this.rnd() * (this.o.max - this.o.min), x, n, txt });
+      this.fila.push({ t: this.quando(de, x), x, n, txt });
     }
+  }
+  // o atraso de cada recado; com "ordem", os de uma mesma pessoa chegam na ordem em que saíram (como numa conexão de verdade)
+  quando(de, x) {
+    let t = this.agora + this.o.min + this.rnd() * (this.o.max - this.o.min);
+    if (this.o.ordem) { const v = x.vem || (x.vem = {}); t = v[de.id] = Math.max(t, (v[de.id] || 0) + 0.01); }
+    return t;
   }
   passa(ms) {
     this.agora += ms;
@@ -47,7 +53,7 @@ class RedeSala extends Rede {
   }
   espalha(de, m) {
     if (!de.ligado) return; const txt = JSON.stringify(m); this.recados++; this.bytes += txt.length;
-    for (const x of this.cs) if (x.eu !== de.eu) this.fila.push({ t: this.agora + this.o.min + this.rnd() * (this.o.max - this.o.min), x, sala: txt });
+    for (const x of this.cs) if (x.eu !== de.eu) this.fila.push({ t: this.quando(de, x), x, sala: txt });
   }
   passa(ms) {
     this.agora += ms;
@@ -400,6 +406,198 @@ async function testeVivo(sala) {
   console.log('  maior recado: ' + R.maior + ' bytes, ' + (R.recados / (R.agora - 1e12) * 1000).toFixed(1) + ' recados por segundo no total');
   ok(R.maior < 3500, 'recados pequenos: ' + R.maior);
 }
+// ------------------------------------------------------------ coisas no chão: largar, pegar, devolver
+const POCOES = ['pocao', 'eter', 'antidoto', 'racao'];
+class Dono extends Pessoa {
+  constructor(R, i, id, cls, o) {
+    super(R, i, id, cls, o); this.C = this.G.S.Chao; this.ch = []; this.letra = id[1];
+    for (const e of ['on:largou', 'on:pegou', 'on:peguei', 'on:perdi']) this.G.on(e, (d) => this.ch.push([e.slice(3), d]));
+  }
+  peca(id, o) { const it = this.G.S.Items.make(id, o || {}); this.G.S.Inv.addItem(it); return it; }
+  tem(id) { return this.G.S.Inv.count(id); }
+  larga(o, xy) { return this.C.larga(o, xy || [this.x0, this.y0]); }
+  largaId(id, n, xy) { const it = this.G.st.inv.find((e) => e.id === id); return this.larga({ it, n: n || 1 }, xy); }
+  ve() { return this.C.lista(this.M.M.mapaId); }
+  pega(id) { return this.C.pega(this.C.acha(id) || { id, pid: 'x' }); }
+  sai() { const n = this.C.recolhe(true).length; this.M.sairDoGrupo(); this.M.parar(); this.G.S.Online.leave(); return n; } // como o menu faz
+  // a página fecha sem recolher nada e abre de novo: vale o último salvamento, e para os outros é uma pessoa nova
+  reabre(i) { const On = this.G.S.Online, S = this.G.S.Save, sv = S.lsGet(On.KEY + '1'); this.M.sair(); On.leave(true); S.lsSet(On.KEY + '1', sv); this.x.on = false; this.x = this.R.liga(this.c, 'e' + this.letra + 'nova' + (100 + i)); this.id = this.x.id; this.M.entrar(); }
+  volta() { const r = this.G.S.Online.enter('1'); this.M.jogar(); this.vai('on_campos', 35, 4); return r; }
+}
+// tudo o que existe, somando bolsas e chão: nada pode sumir nem aparecer
+function soma(gente) {
+  const s = { ouro: 0 };
+  for (const p of gente) {
+    if (!p.G.st) continue;
+    s.ouro += p.G.st.gold; for (const e of p.G.st.inv) s[e.id] = (s[e.id] || 0) + (e.n || 1);
+    for (const d of Object.values(p.G.st.on.chao)) if (d.ouro) s.ouro += d.ouro; else s[d.it.id] = (s[d.it.id] || 0) + (d.it.n || 1);
+  }
+  return s;
+}
+const difere = (a, b) => { const r = []; for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) if ((a[k] || 0) !== (b[k] || 0)) r.push(k + ' ' + (a[k] || 0) + '→' + (b[k] || 0)); return r; };
+const redeChao = (sala, o) => (sala ? new RedeSala(Object.assign({ min: 40, max: 200 }, o)) : new Rede(Object.assign({ min: 40, max: 200, perda: 0.02 }, o)));
+// espera todos os pedidos acabarem (quem está sem rede leva alguns segundos)
+async function assenta(R, T) { await roda(R, T, 12000, () => T.some((p) => p.C.pedindo() || Object.keys(p.M.M.mundo.meu.dd || {}).length)); await roda(R, T, 400); }
+
+async function testeChao(sala) {
+  const nm = sala === true ? 'sala do Claude: ' : '';
+  sala = sala === true;
+  if (!sala) {
+    section('no chão: o que cabe num recado, ida e volta');
+    const { G } = load({ quiet: true }), C = G.S.Chao; let n = 0, maior = 0; G.RNG.seed(31);
+    const limpo = (it) => JSON.stringify([it.id, it.rar, it.lvl, it.plus | 0, it.aff, it.tier]);
+    for (let i = 0; i < 6000; i++) {
+      const it = G.S.Items.gen(1 + i % 20, i % 3 ? {} : { rarity: i % 2 ? 'lendario' : 'epico' }); it.plus = i % 6;
+      const v = JSON.parse(JSON.stringify(C.fecha({ it }))), d = C.abre(v); maior = Math.max(maior, JSON.stringify(v).length);
+      if (ok(d && limpo(d.it) === limpo(it) && d.it.uid && d.it.uid !== it.uid, 'peça igual do outro lado: ' + limpo(it) + ' / ' + (d && limpo(d.it)))) n++;
+    }
+    const its = Object.values(G.D.ITEMS);
+    for (const b of its) {
+      const it = b.stack ? { id: b.id, n: 3 } : G.S.Items.make(b.id, {}), pode = C.podeLargar(it), d = pode && C.abre(C.fecha({ it }));
+      ok(pode === !['quest', 'tool'].includes(b.slot), b.id + ': ' + (pode ? 'pode' : 'não pode') + ' ser largado'); if (pode) ok(d && d.it.id === b.id && (b.stack ? d.it.n === 3 : true), b.id + ' chega inteiro');
+      ok(!pode || C.nome(d).length > 2, b.id + ' tem nome'); ok(pode || !C.abre([b.id, 1]), b.id + ': item de missão vindo de fora é recusado');
+    }
+    ok(C.abre([0, 500]).ouro === 500 && C.nome({ ouro: 1500 }) === '1.500 de ouro', 'ouro');
+    console.log('  ' + n + ' peças diferentes, a maior com ' + maior + ' bytes');
+    const bom = ['on_campos', 5, 6, ['pocao', 2], 0]; ok(C.le(bom), 'o modelo é aceito');
+    const ruins = [null, 5, 'x', {}, [], [1, 2, 3, 4, 5], ['on_campos', 5, 6, ['pocao', 2]], ['vila', 5, 6, ['pocao', 2], 0], ['on_campos', -1, 6, ['pocao', 2], 0], ['on_campos', 5.5, 6, ['pocao', 2], 0], ['on_campos', 5, 9e9, ['pocao', 2], 0], ['on_campos', 5, 6, ['pocao', 0], 0], ['on_campos', 5, 6, ['pocao', -3], 0], ['on_campos', 5, 6, ['pocao', 1e9], 0], ['on_campos', 5, 6, ['pocao', '3'], 0], ['on_campos', 5, 6, ['pocao', 2, 3], 0], ['on_campos', 5, 6, ['__proto__', 2], 0], ['on_campos', 5, 6, ['constructor', 1], 0], ['on_campos', 5, 6, ['não existe', 2], 0], ['on_campos', 5, 6, [0, 1e9], 0], ['on_campos', 5, 6, [0, 1.5], 0], ['on_campos', 5, 6, [0], 0], ['on_campos', 5, 6, ['espada_longa', 4], 0], ['on_campos', 5, 6, ['espada_longa', 99, 2, 0, 0], 0], ['on_campos', 5, 6, ['espada_longa', 4, 7, 0, 0], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 99, 0], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 9], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 0, 'atk'], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 0, 'atk', 1e6], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 0, '__proto__', 1], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 0, 'hit_fogo', '9d99'], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 0, 'atk', NaN], 0], ['on_campos', 5, 6, ['espada_longa', 4, 2, 0, 0].concat(...Array(9).fill(['atk', 1])), 0]];
+    ruins.forEach((r, i) => ok(!C.le(r), 'recado estragado ' + i + ' recusado: ' + JSON.stringify(r)));
+    ok(C.le(['on_campos', 5, 6, ['pocao', 2], '<b>']).gr === '' && C.le(['on_campos', 5, 6, ['pocao', 2], 'abcd1234']).gr === 'abcd1234', 'grupo conferido');
+    const unico = its.find((b) => b.rar === 'lendario'); ok(C.abre([unico.id, 5, 0, 0, 0]).it.rar === 'lendario', 'peça única mantém a raridade dela');
+  }
+
+  section(nm + 'largar, ver e pegar');
+  let R = redeChao(sala, { semente: 21, ordem: 1 });
+  const A = new Dono(R, 1, 'eaaaaaaaaaa', 'guerreiro', { nome: 'Ana', lvl: 3 }), B = new Dono(R, 2, 'ebbbbbbbbbb', 'clerigo', { nome: 'Beto', lvl: 3 }), D = new Dono(R, 3, 'ecccccccccc', 'mago', { nome: 'Caio' }), T = [A, B, D];
+  await roda(R, T, 2500);
+  const esp = A.peca('espada_longa', { lvl: 4, rar: 'raro', plus: 2 }), nome = A.G.S.Items.name(esp); A.G.st.gold = 500; A.G.S.Inv.add('chave_mina', 1); A.G.S.Inv.add('gema', 7);
+  ok(!A.larga({ it: A.G.st.inv.find((e) => e.id === 'chave_mina') }).ok && A.tem('chave_mina') === 1, 'item de missão não sai da bolsa');
+  ok(!A.larga({ it: { id: 'gema', n: 5 }, n: 5 }).ok, 'só larga o que está mesmo na bolsa');
+  const antes = soma(T);
+  let r = A.larga({ it: esp }); ok(r.ok && !A.G.st.inv.includes(esp) && A.C.meus === 1, 'largou a espada');
+  const r2 = A.largaId('gema', 3, [36, 4]), r3 = A.larga({ ouro: 120 }, [34, 4]);
+  ok(r2.ok && A.tem('gema') === 4 && r3.ok && A.G.st.gold === 380, 'parte de uma pilha e parte do ouro');
+  ok(!difere(antes, soma(T)).length, 'a conta fecha: ' + difere(antes, soma(T)));
+  { const sv = JSON.parse(A.G.S.Save.lsGet(A.G.S.Online.KEY + '1')); ok(JSON.stringify(sv).includes('"chao":{"' ) && !JSON.stringify(sv.st ? sv.st.inv : sv).includes(esp.uid + '"},'), 'gravou na hora'); }
+  await roda(R, T, 10000, () => B.ve().length + D.ve().length < 6);
+  ok(B.ve().length === 3 && D.ve().length === 3, 'os outros veem as três coisas: ' + [B.ve().length, D.ve().length]);
+  const v = B.ve().find((d) => d.x === 35); ok(v && B.C.nome(v) === nome && B.C.dono(v) === 'Ana' && B.C.livre(v) && !v.meu, 'com nome e dono: ' + (v && B.C.nome(v)));
+  ok(B.ch.filter((e) => e[0] === 'largou').length === 3, 'e são avisados');
+  ok(B.pega(r.id).ok, 'B pede a espada'); await roda(R, T, 1200);
+  ok(B.G.st.inv.some((e) => e.id === 'espada_longa' && e.lvl === 4 && e.rar === 'raro' && e.plus === 2) && B.ch.some((e) => e[0] === 'peguei' && e[1].n === 'Ana'), 'a espada chegou na bolsa de B');
+  ok(A.C.meus === 2 && A.ch.some((e) => e[0] === 'pegou' && e[1].n === 'Beto') && D.ve().length === 2, 'saiu do chão de todos, e A foi avisada');
+  ok(D.pega(r3.id).ok && B.pega(r2.id).ok, 'ouro e gemas'); await roda(R, T, 1200);
+  ok(D.G.st.gold === 80 + 120 && B.tem('gema') === 3 && !A.C.meus, 'chegaram: ' + [D.G.st.gold, B.tem('gema')]);
+  ok(!difere(antes, soma(T)).length, 'a conta continua fechando: ' + difere(antes, soma(T)));
+  await roda(R, T, 9000); ok(!B.M.M.mundo.meu.pg && !D.M.M.mundo.meu.pg && !A.M.M.mundo.meu.ch && !A.M.M.mundo.meu.dd, 'nada fica para trás nos recados');
+  ok(!B.pega(r.id).ok, 'o que já foi levado não pode ser pego de novo');
+
+  section(nm + 'pegar de volta, sair, cair e virar o dia');
+  r = A.largaId('gema', 4); await roda(R, T, 800); ok(B.ve().length === 1, 'as gemas estão no chão');
+  ok(A.pega(r.id).ok && A.tem('gema') === 4 && !A.C.meus, 'quem largou pega de volta na hora'); await roda(R, T, 800); ok(!B.ve().length, 'e somem para os outros');
+  A.largaId('gema', 1); A.larga({ ouro: 50 }); A.peca('capuz', {}); A.largaId('capuz'); ok(A.C.recolhe().length === 3 && A.tem('gema') === 4 && A.G.st.gold === 380 && !A.C.meus, 'recolher tudo');
+  A.largaId('gema', 2); A.larga({ ouro: 30 }); await roda(R, T, 800); const pecaA = soma([A]);
+  ok(A.sai() === 2 && !A.G.st, 'sair do mundo'); await roda(R, T, 1200); ok(!B.ve().length && !B.C.acha(r.id), 'o chão fica limpo para os outros');
+  ok(A.volta() && !difere(pecaA, soma([A])).length && !A.C.meus, 'e tudo está na bolsa: ' + difere(pecaA, soma([A]))); await roda(R, T, 1500);
+  // o jogo fechou de repente: o salvamento ainda diz que as coisas estavam no chão
+  A.largaId('gema', 2); A.larga({ it: A.G.st.inv.find((e) => e.id === 'capuz') }); A.larga({ ouro: 10 }); const antesDaQueda = soma([A]), sv = A.G.S.Save.lsGet(A.G.S.Online.KEY + '1');
+  A.M.parar(); A.G.S.Online.leave(true); ok(A.G.S.Save.lsGet(A.G.S.Online.KEY + '1') === sv, 'nada foi gravado na queda');
+  ok(A.volta() && A.C.voltou === 3 && !difere(antesDaQueda, soma([A])).length && !A.C.meus, 'depois da queda tudo volta para a bolsa: ' + difere(antesDaQueda, soma([A])));
+  await roda(R, T, 1500);
+  // salvamento mexido à mão
+  A.G.st.on.chao = { a: null, b: 5, c: { ouro: -50 }, d: { ouro: 1e12 }, e: { it: { id: '__proto__', n: 1 } }, f: { it: { id: 'pocao', n: -4 } }, g: { it: { id: 'chave_mina', n: 1 } } }; { const s0 = soma([Object.assign(Object.create(A), { G: Object.assign({}, A.G, { st: Object.assign({}, A.G.st, { on: Object.assign({}, A.G.st.on, { chao: {} }) }) }) })]); A.C.devolve(); ok(!difere(s0, soma([A])).length, 'lixo no salvamento não vira item: ' + difere(s0, soma([A]))); }
+  // masmorra de ontem
+  const dg = A.G.S.Dungeon, k = dg.id('m1', 2, A.G.S.Online.dia()); for (const p of T) p.vai(k, 4, 4); await roda(R, T, 1200);
+  r = A.largaId('gema', 1, [4, 4]); await roda(R, T, 800); ok(B.ve().length === 1 && B.ve()[0].m === k, 'também funciona dentro das masmorras');
+  for (const p of T) p.vai('on_campos', 35, 4); ok(!B.ve().length && B.C.acha(r.id), 'cada mapa mostra só o que está nele'); const g0 = A.tem('gema'); R.agora += 24 * 36e5; for (const x of R.cs) x.c.G.S.Net.N.tick && 0; await roda(R, T, 2500);
+  ok(A.tem('gema') === g0 + 1 && !A.C.meus && A.ch.some((e) => e[0] === 'perdi' && e[1].por === 'dia'), 'a masmorra fechou e o que ficou lá dentro voltou');
+  await roda(R, T, 12000);
+
+  section(nm + 'limite, grupo e pedidos falsos');
+  A.G.S.Inv.add('pocao', 30); let n = 0; while (A.largaId('pocao', 1).ok) n++; ok(n === A.C.MAX, 'até ' + n + ' coisas no chão'); await roda(R, T, 1000); ok(B.ve().length === n, 'todas à vista'); A.C.recolhe(); await roda(R, T, 800);
+  A.M.convidar(B.id); await roda(R, T, 1500); B.M.aceitar(); await roda(R, T, 1500); ok(A.M.doGrupo(B.id), 'A e B em grupo');
+  r = A.largaId('gema', 1); await roda(R, T, 1000);
+  { const d = D.C.acha(r.id), p = D.pega(r.id); ok(d && !D.C.livre(d) && !p.ok && /grupo de Ana/.test(p.why) && B.C.livre(B.C.acha(r.id)), 'só o grupo pode pegar: ' + p.why); }
+  D.M.M.mundo.set({ pg: { [r.id]: 77 } }); await roda(R, T, 1500); ok(A.C.meus === 1 && !A.M.M.mundo.meu.dd, 'pedido de fora do grupo é ignorado');
+  D.M.M.mundo.set({ pg: { [r.id]: -77 } }); await roda(R, T, 1500); ok(A.C.meus === 1, '"já peguei" de quem não ganhou é ignorado');
+  for (const lixo of [5, 'x', [1, 2], { [r.id]: 'a' }, { [r.id]: 1.5 }, { [r.id]: 1e300 }, { [r.id]: 0 }, { [r.id]: null }, { [r.id]: {} }, { __proto__x: 1, constructor: -5, toString: 7 }]) { D.M.M.mundo.set({ pg: lixo, ch: { zzzzzzz: lixo, abcdefg: [lixo], hhhhhhh: ['on_campos', 35, 4, [0, 50], lixo] }, dd: lixo }); await roda(R, T, 400); D.M.M.mundo.set({ dd: { [r.id]: [B.id, 1] } }); await roda(R, T, 300); }
+  ok(A.C.meus === 1 && B.ve().filter((d) => d.pid === D.id).length <= 1, 'recados malucos não quebram nada'); D.M.M.mundo.set({ pg: null, ch: null, dd: null });
+  ok(B.pega(r.id).ok, 'B pega'); await roda(R, T, 1200); ok(!A.C.meus, 'B, do grupo, pegou');
+  // largado para o grupo; quem entra depois também pode
+  r = A.largaId('gema', 1); await roda(R, T, 600); A.M.convidar(D.id); await roda(R, T, 1000); D.M.aceitar(); await roda(R, T, 1200); ok(D.pega(r.id).ok, 'agora é do grupo'); await roda(R, T, 1200); ok(!A.C.meus && D.tem('gema') === 1, 'e pega');
+  D.M.sairDoGrupo(); B.M.sairDoGrupo(); A.M.sairDoGrupo(); await roda(R, T, 1500);
+
+  section(nm + 'duas pessoas pegam a mesma coisa');
+  const base = soma(T); let nB = 0, nD = 0, nA = 0, vezes = 40;
+  for (let i = 0; i < vezes; i++) {
+    r = i % 2 ? A.largaId('pocao', 1) : A.larga({ ouro: 5 }); await roda(R, T, 10000, () => !(B.C.acha(r.id) && D.C.acha(r.id)));
+    const ordem = i % 3 ? [B, D] : [D, B], n0 = nA; ordem[0].pega(r.id); if (i % 4) await roda(R, T, 50 * (i % 4)); ordem[1].pega(r.id);
+    if (i % 5 === 4) { await roda(R, T, 50 * (i % 7)); if (A.pega(r.id).ok) nA++; } // e quem largou muda de ideia
+    await assenta(R, T); const g = [B, D].map((p) => p.ch.filter((e) => e[0] === 'peguei' && e[1].d.id === r.id).length);
+    ok(!A.C.meus && g[0] + g[1] + nA - n0 === 1, 'uma pessoa só fica com ela: ' + [g, nA - n0, A.C.meus]); A.C.recolhe(); nB += g[0]; nD += g[1];
+  }
+  await roda(R, T, 9000);
+  ok(nB + nD + nA === vezes && nB > 3 && nD > 3, `cada coisa teve um dono só: B ${nB}, D ${nD}, devolvidas ${nA}, de ${vezes}`);
+  ok(!difere(base, soma(T)).length, 'nada sumiu nem apareceu: ' + difere(base, soma(T)));
+  ok([B, D].some((p) => p.ch.some((e) => e[0] === 'perdi' && (e[1].por === 'outro' || e[1].por === 'foi'))), 'quem chegou depois fica sabendo');
+
+  section(nm + 'gente que cai ou sai no meio');
+  // o dono sai logo depois de responder: vale a resposta, e ninguém perde
+  let deDois = 0; for (let i = 0; i < 24; i++) {
+    const s0 = soma(T); r = A.larga({ ouro: 7 }); await roda(R, T, 700); B.pega(r.id); await roda(R, T, 50 * (i % 12)); const quem = i % 2 ? A : B;
+    if (quem === A) A.sai(); else B.sai(); await roda(R, T, 2500); quem.volta(); await roda(R, T, 2500);
+    const d = soma(T).ouro - s0.ouro; ok(d === 0 || d === 7, (quem === A ? 'dono' : 'quem pega') + ' sai ' + 50 * (i % 12) + ' ms depois do pedido: ' + d); if (d) deDois++; if (A.C.meus) { A.C.recolhe(); await roda(R, T, 500); }
+  }
+  ok(deDois <= 1, 'quem sai no meio não duplica: ' + deDois);
+  // a página do dono fecha no meio da entrega, e ele volta em seguida: quem pegou mostra que pegou
+  for (let i = 0; i < 12; i++) {
+    const s0 = soma(T); r = A.larga({ ouro: 13 }); await roda(R, T, 10000, () => !B.C.acha(r.id)); B.pega(r.id); await roda(R, T, 50 * i);
+    A.reabre(i); await roda(R, T, 3000); A.volta(); await assenta(R, T);
+    const d = soma(T).ouro - s0.ouro; ok(d === 0, 'página fechada ' + 50 * i + ' ms depois do pedido: ' + d); A.C.recolhe(); await roda(R, T, 500);
+  }
+  // o dono some sem aviso
+  r = A.larga({ ouro: 9 }); await roda(R, T, 700); A.x.on = false; await roda(R, T, 200); const ouroB = B.G.st.gold; ok(B.pega(r.id).ok, 'pede a quem caiu'); await roda(R, T, 8000);
+  ok(B.G.st.gold === ouroB && B.ch.some((e) => e[0] === 'perdi' && ['calado', 'saiu'].includes(e[1].por) && e[1].n === 'Ana') && !B.C.pedindo(r.id), 'sem resposta, o pedido acaba'); await roda(R, T, 35000); ok(!B.ve().some((d) => d.id === r.id), 'e a coisa some com o dono');
+  A.x.on = true; await roda(R, T, 12000); ok(B.ve().some((d) => d.id === r.id), 'o dono voltou, e a coisa também'); ok(B.pega(r.id).ok, 'pede de novo'); await roda(R, T, 1500); ok(B.G.st.gold === ouroB + 9, 'agora pegou');
+  // quem pediu some depois de ganhar, antes de avisar: nunca se perde
+  let dobrou = 0; for (let i = 0; i < 10; i++) {
+    const s0 = soma(T); r = A.larga({ ouro: 11 }); await roda(R, T, 700); B.pega(r.id); await roda(R, T, 50 * i); B.x.on = false; await roda(R, T, 45000); B.x.on = true; await roda(R, T, 12000); A.C.recolhe(); await roda(R, T, 500);
+    const d = soma(T).ouro - s0.ouro; ok(d === 0 || d === 11, 'nunca some: ' + d); if (d) dobrou++;
+  }
+  console.log('  queda da rede no instante da entrega: ' + dobrou + ' de 10 ficaram com os dois');
+  ok(!R.cs.some((x) => x.c.G.S.Chao.pedindo(r.id)), 'nenhum pedido esquecido');
+
+  section(nm + 'muita gente largando e pegando ao mesmo tempo');
+  for (const [i, o] of (sala ? [{ ordem: 1 }, { max: 500 }] : [{ perda: 0 }, { perda: 0.15, max: 500, copias: 2 }]).entries()) {
+    for (const c of T) c.G.S.Net.desligar();
+    R = redeChao(sala, Object.assign({ semente: 300 + i }, o)); const rnd = mulberry(77 + i), L = ['eaaaaaaaaa', 'ebbbbbbbbb', 'eccccccccc', 'eddddddddd', 'eeeeeeeeee'].map((id, j) => new Dono(R, j + 1, id + 'xy'[i], CLS[j], { nome: 'P' + j }));
+    for (const p of L) { p.G.st.gold = 1000; for (const q of POCOES) p.G.S.Inv.add(q, 10); for (let j = 0; j < 4; j++) p.G.S.Inv.addItem(p.G.S.Items.gen(5 + j)); }
+    await roda(R, L, 3000); const s0 = soma(L); let l = 0, q = 0, prox = 0;
+    await roda(R, L, 120000, () => {
+      if (R.agora < prox) return; prox = R.agora + 60 + rnd() * 240; const p = L[Math.floor(rnd() * L.length)], x = rnd();
+      if (x < 0.45) { const it = p.G.st.inv[Math.floor(rnd() * p.G.st.inv.length)]; if ((x < 0.1 ? p.larga({ ouro: 1 + Math.floor(rnd() * 200) }) : it && p.larga({ it, n: 1 + Math.floor(rnd() * 4) }) || {}).ok) l++; }
+      else if (x < 0.97) { const c = p.ve(); if (c.length) { p.C.pega(c[Math.floor(rnd() * c.length)]); q++; } } else p.C.recolhe();
+    });
+    await roda(R, L, 20000); const d = difere(s0, soma(L)), pegas = L.reduce((a, p) => a + p.ch.filter((e) => e[0] === 'peguei').length, 0), dadas = L.reduce((a, p) => a + p.ch.filter((e) => e[0] === 'pegou').length, 0);
+    ok(!d.length, 'nada sumiu nem apareceu: ' + d); ok(pegas === dadas && pegas > 100, 'cada entrega foi vista dos dois lados: ' + [pegas, dadas]);
+    ok(L.every((p) => p.C.lista('on_campos').length === L[0].C.lista('on_campos').length), 'todos veem o mesmo chão: ' + L.map((p) => p.C.lista('on_campos').length));
+    ok(L.every((p) => !p.M.M.mundo.meu.pg && !p.M.M.mundo.meu.dd), 'sem restos'); console.log(`  ${l} coisas largadas, ${q} tentativas, ${pegas} entregas, maior recado ${R.maior} bytes`);
+    T.length = 0; T.push(...L);
+  }
+
+  section(nm + 'o maior estado possível cabe na sala');
+  {
+    const c = load({ quiet: true }), G = c.G, x = (sala ? new RedeSala({ semente: 5 }) : new Rede({ semente: 5 })).liga(c, 'zzzzzzzzzzzzzzz'); const P = G.S.Mundo, C = G.S.Chao; let look = null, tam = 0; G.RNG.seed(8);
+    for (const cls of CLS) for (let i = 0; i < 400; i++) { const L = G.S.Look.random(cls), n = JSON.stringify(L).length; if (n > tam) { tam = n; look = [cls, L]; } }
+    G.S.Online.create('1', look[0], null, { name: 'ÃÃÃÃÃÃÃÃÃÃÃÃÃÃÃÃ', look: look[1], g: 'f' }); G.st.on.melhor = 250; P.entrar(); P.jogar(); P.M.gr = 'abcdefgh'; P.M.gt = 1e13; P.mapa(G.S.Dungeon.garante(G.S.Dungeon.id('fx', 250, G.S.Online.dia())));
+    let pior = null, m = 0; for (let i = 0; i < 20000; i++) { const it = G.S.Items.gen(20, { rarity: 'lendario' }); it.plus = 5; const t = JSON.stringify(C.fecha({ it })).length; if (t > m) { m = t; pior = it; } }
+    let n = 0; for (let i = 0; i < C.MAX + 2; i++) { const it = Object.assign({}, pior, { uid: 'u' + i }); G.S.Inv.addItem(it); const r = C.larga({ it }, [199, 199]); if (r.ok) n++; else ok(/muita coisa/.test(r.why) && G.st.inv.includes(it), 'o que não coube fica na bolsa'); }
+    ok(n >= 7 && C.meus === n, 'cabem ' + n + ' das maiores peças'); { const g = C.recolhe().length; for (let i = 0; i < 20; i++) C.larga({ ouro: 1 }, [199, 199]); ok(C.meus === C.MAX && g === n, 'ou ' + C.meus + ' coisas comuns'); C.recolhe(); for (let i = 0; i < n; i++) C.larga({ it: G.st.inv.find((e) => e.uid && e.id === pior.id) }, [199, 199]); }
+    const est = Object.assign({}, P.M.mundo.meu, { w: [1, 2, 3].map((i) => [999999990 + i, 'ã'.repeat(90)]), t: 1e13, lu: 1, h: [99999, 99999], dd: {}, pg: {}, iv: {} });
+    for (let i = Object.keys(est.ch).length; i < C.MAX; i++) est.dd['xyzab' + (10 + i)] = ['c' + 'z'.repeat(20), 999999999]; for (const id in est.ch) est.dd[id] = ['c' + 'z'.repeat(20), 999999999]; for (let i = 0; i < 18; i++) est.pg['abcde' + (10 + i)] = -999999999; for (let i = 0; i < 15; i++) est.iv['c' + 'z'.repeat(18) + (10 + i)] = 'abcdefgh';
+    const b = Buffer.byteLength(JSON.stringify(est)); console.log('  pior caso: ' + b + ' bytes'); ok(b < 4096, 'cabe em 4096: ' + b); void x;
+  }
+}
 // tudo de novo pela sala do Claude: mesmo jogo, outro caminho
 async function testeSala() {
   section('pela sala ao vivo do Claude: batalhas');
@@ -431,7 +629,7 @@ async function testeSala() {
   ok(max < 4096, 'o estado inteiro cabe na sala: ' + max + ' bytes, ' + P.log.length + ' ações em ' + rodadas + ' rodadas');
   console.log('  luta de ' + rodadas + ' rodadas: ' + P.log.length + ' ações, ' + max + ' bytes');
 }
-const PARTES = { fichas: testeFichas, batalhas: testeBatalhas, ruim: testeRuim, quedas: testeQuedas, personagem: testePersonagem, vivo: testeVivo, sala: testeSala };
+const PARTES = { fichas: testeFichas, batalhas: testeBatalhas, ruim: testeRuim, quedas: testeQuedas, personagem: testePersonagem, vivo: testeVivo, chao: testeChao, 'chao-sala': () => testeChao(true), sala: testeSala };
 const quais = process.argv.slice(2).filter((p) => PARTES[p]);
 (async () => {
   for (const p of quais.length ? quais : Object.keys(PARTES)) await PARTES[p]();

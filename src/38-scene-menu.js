@@ -354,6 +354,7 @@ function planta(x, y, mw, h) {
     else if (e.t === 'save') ponto(e.x, e.y, '#2ce8f5', 'Estátua: recupera vida e energia');
     else if (e.t === 'enemy' && e.s.boss && e.viu) ponto(e.x, e.y, '#e43b44', 'Chefe: ' + e.def.n);
   }
+  for (const d of G.S.Chao.lista(m.id)) ponto(d.x, d.y, G.S.Chao.cor(d), G.S.Chao.nome(d) + (d.meu ? ' (você largou)' : ' (de ' + G.S.Chao.dono(d) + ')'), 1);
   for (const o of Mu.outros.values()) { const g = Mu.gente.get(o.pid); if (g) ponto(o.x, o.y, Mu.doGrupo(o.pid) ? G.On.COR.grupo : '#f4ecd8', g.n + ' (nível ' + g.l + ')'); }
   if (Math.floor(G.time * 2.5) % 3) ponto(P.x, P.y, '#fee761', 'Você');
   return marcas;
@@ -421,9 +422,11 @@ function drawInv(x, y, w, h) {
       const tip = G.S.Items.tipLines(it, eqable ? c : null).slice();
       if (eqable) { const slot = G.S.Char.slotFor(it, c); const cur = c.eq[slot]; tip.push({ sep: 1 }, { t: cur ? 'Equipado agora: ' + G.S.Items.name(cur) : 'Espaço vazio', c: '#8b8398' }, { t: why ? why : 'Clique para equipar em ' + c.name, c: why ? '#e43b44' : '#63c74d' }); }
       if (usable) tip.push({ t: 'Clique para usar em ' + c.name, c: '#63c74d' });
-      if (u.btn(x + 4, yy, w - 14, rh - 2, G.S.Items.name(it), { icon: G.Icons.has(b.ic) ? b.ic : 'quest', left: 1, tc: b.stack ? '#f4ecd8' : G.S.Items.color(it), sub, subc: why ? '#e43b44' : '#c9b896', tip })) {
+      const larga = online() && G.S.Chao.podeLargar(it) ? 46 : 0;
+      if (u.btn(x + 4, yy, w - 14 - larga, rh - 2, G.S.Items.name(it), { icon: G.Icons.has(b.ic) ? b.ic : 'quest', left: 1, tc: b.stack ? '#f4ecd8' : G.S.Items.color(it), sub, subc: why ? '#e43b44' : '#c9b896', tip })) {
         if (eqable) veste(it, c); else if (usable) usa(it, c);
       }
+      if (larga && u.btn(x + w - 9 - larga, yy, larga - 1, rh - 2, 'Largar', { tip: 'Deixar no chão para outra pessoa pegar' })) G.On.querLargar(it);
     });
   });
 }
@@ -558,18 +561,22 @@ function drawSys(x, y, w, h) {
   u.panel(x, y, lw, h, 'inset');
   let yy = y + 8;
   const B = (lab, ic, fn, o) => { if (u.btn(x + 8, yy, lw - 16, 18, lab, Object.assign({ icon: ic, left: 1 }, o || {}))) fn(); yy += 22; };
+  const conta = () => G.scene.push(G.SC.conta);
   if (online()) {
     B('Sair do mundo online', 'exit', () => { confirmQuit = true; });
+    B('Conta', 'key', conta);
     B('Configurações', 'gear', () => { sysView = 'cfg'; confirmQuit = false; });
     B('Controles', 'quest', () => { sysView = 'keys'; confirmQuit = false; });
-    u.wrap('O personagem online é salvo sozinho neste navegador, separado dos salvamentos da história.', x + 8, yy + 4, lw - 16, u.C.mute);
+    yy += u.wrap('O personagem online é salvo sozinho neste navegador' + (G.S.Conta.tem ? ' e na sua conta' : '') + ', separado dos salvamentos da história.', x + 8, yy + 4, lw - 16, u.C.mute) + 6;
   } else {
   B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave, tip: 'Três espaços de salvamento. O jogo também salva sozinho a cada minuto e nos momentos importantes.' });
   B('Carregar jogo', 'book', () => G.scene.push(G.SC.saveui, { mode: 'load' }));
+  B('Conta', 'key', conta);
   B('Configurações', 'gear', () => { sysView = 'cfg'; });
   B('Controles', 'quest', () => { sysView = 'keys'; });
   B('Voltar ao título', 'exit', () => { confirmQuit = true; });
   }
+  G.Conta.linha(x + 10, yy + 5, lw - 18);
   const rx = x + lw + 6, rw = w - lw - 6;
   u.panel(rx, y, rw, h, 'inset');
   if (confirmQuit && online()) {
@@ -591,7 +598,7 @@ function drawSys(x, y, w, h) {
     ['Batalha', ''], ['Mouse', 'escolher ações, habilidades, itens e alvos'], ['Botão direito / Esc', 'voltar ou cancelar a escolha de alvo'],
     ['Regras', ''], ['', 'O herói sempre age primeiro na batalha; depois a ordem segue a Velocidade.'], ['', 'Chefes poderosos podem agir mais de uma vez por rodada: a fila de turnos, no alto da tela, mostra quando.'], ['', 'Atributos e habilidades sobem a cada nível — distribua em Personagem e Habilidades.'],
   ];
-  if (online()) lines.splice(5, 0, ['Mundo online', ''], ['Enter', 'conversar com todos'], ['Tab', 'ver quem está no mundo, o grupo e a conversa'], ['E', 'de frente para alguém: convidar ou silenciar'], ['G', 'aceitar um convite de grupo'], ['F', 'perto de uma luta de outra pessoa: entrar para ajudar']);
+  if (online()) lines.splice(5, 0, ['Mundo online', ''], ['Enter', 'conversar com todos'], ['Tab', 'ver quem está no mundo, o grupo e a conversa'], ['E', 'de frente para alguém: convidar, dar alguma coisa ou silenciar'], ['E', 'perto de algo que alguém largou no chão: pegar'], ['I', 'abrir a bolsa, onde o botão Largar deixa itens e ouro no chão para os outros'], ['G', 'aceitar um convite de grupo'], ['F', 'perto de uma luta de outra pessoa: entrar para ajudar']);
   const kw = Math.min(110, Math.floor(rw * 0.42)), off = u.scroll('teclas', rx + 2, y + 2, rw - 4, h - 4, keysH);
   u.clip(rx + 2, y + 2, rw - 4, h - 4, () => {
     let ly = y + 10 - off;
@@ -615,6 +622,11 @@ MN.draw = function () {
   TABS.forEach(([k, n, ic], i) => { const tw = nat[i] + (ics ? 14 : 0) + folga; if (u.btn(bx, y + 6, tw - 2, 18, n, { sel: tab === k, icon: ics && G.Icons.has(ic) ? ic : null })) { tab = k; confirmQuit = false; sysView = 'main'; } bx += tw; });
   if (u.btn(x + w - fw - 6, y + 6, fw, 18, 'Fechar', { tip: 'Esc' })) { G.scene.pop(); return; }
   u.text(fmtGold(G.st.gold) + ' ouro', x + w - 10, y + h - 14, u.C.gold, { align: 'right' });
+  if (tab === 'inv' && online()) {
+    const n = G.S.Chao.meus;
+    if (u.btn(x + 8, y + h - 18, 84, 14, 'Largar ouro', { icon: 'coin', left: 1, tip: 'Deixar parte do seu ouro no chão para outra pessoa pegar' })) G.On.querLargar();
+    if (n && u.btn(x + 96, y + h - 18, 124, 14, 'Recolher do chão (' + n + ')', { tip: 'O que você largou, e ninguém pegou ainda, volta para a bolsa' })) G.On.recolhe();
+  }
   const cx = x + 8, cy = y + 30, cw = w - 16, ch = h - 50;
   if (tab === 'char' || tab === 'tree' || tab === 'inv') {
     const so = G.S.Party.all().length < 2, ox = so ? cx : cx + 102, ow = so ? cw : cw - 102; // sozinho não precisa da lista de companheiros

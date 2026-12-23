@@ -134,7 +134,7 @@ const UI = (() => {
       if (on && Math.floor((G.time - (U.fieldAt || 0)) * 2.4) % 2 === 0) U.rect(x + 5 - off + cw + (v ? 1 : 0), ty, 1, 10, C.gold2);
     });
     if (on) { const k = U.k / Math.min(window.devicePixelRatio || 1, 3); TF.place(x * k, y * k, w * k, h * k); }
-    const abre = () => TF.open(id, value, { max: o.max, filter: o.filter, label: o.label || o.ph, enter: o.enter, esc: o.esc, blur: o.blur, ok: o.ok, frase: o.frase });
+    const abre = () => TF.open(id, value, { max: o.max, filter: o.filter, label: o.label || o.ph, enter: o.enter, esc: o.esc, blur: o.blur, ok: o.ok, frase: o.frase, maiusc: o.maiusc });
     if (U.toque) { const a = U.visivel(x, y, w, h); if (a) G.Cel.poeDireto(Object.assign(a, { fn: abre })); return v; } // o teclado do celular só abre dentro do próprio toque
     if (hov && U.mpress && !U.consumed) { U.consumed = true; if (!on) abre(); }
     return v;

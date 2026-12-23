@@ -17,7 +17,7 @@ const W = () => G.st.world;
 const Sc = () => G.S.Script;
 const keyOf = (e) => M.id + ':' + e.id;
 const on = () => !!(G.st && G.st.online); // mundo online: outros jogadores, monstros que voltam, sem salvar à mão
-const Mu = () => G.S.Mundo;
+const Mu = () => G.S.Mundo, Ch = () => G.S.Chao;
 EX.wait = null;
 
 // ------------------------------------------------------------ carregamento
@@ -281,13 +281,32 @@ G.on('entOp', (o) => {
 G.on('recruit', () => { if (M && P) fol = G.S.Party.members().slice(1).map((c) => ({ c, x: P.x, y: P.y, fx: P.x, fy: P.y, px: P.px, py: P.py, dir: P.dir })); });
 EX.rebuildFollowers = () => G.emit('recruit');
 // ------------------------------------------------------------ interação
+// quando não há nada do mapa na frente: primeiro o que dá para pegar do chão (na frente ou debaixo dos pés), depois gente
+function vizinho() {
+  if (!on()) return null;
+  const [dx, dy] = DIRS[P.dir], casas = [[P.x + dx, P.y + dy], [P.x, P.y]], d = Ch().perto(M.id, casas);
+  if (d && !d.meu && Ch().livre(d)) return { d };
+  const g = G.On.quemEsta(casas); if (g) return { g };
+  return d ? { d } : null;
+}
+// onde cai o que o herói larga: na casa da frente ou, se ela não serve, na casa vazia mais perto
+EX.ondeCai = function () {
+  const x0 = P.moving ? P.tx : P.x, y0 = P.moving ? P.ty : P.y, fila = [[x0, y0, 0]], vi = new Set([x0 + ',' + y0]); let atras = null;
+  const tapa = (a, b) => (a === x0 && b === y0 - 1) || !!G.On.quemEsta([[a, b + 1]]) || entsAt(a, b + 1).some((e) => e.t === 'npc'); // a cabeça de alguém esconderia
+  while (fila.length) {
+    const [a, b, d] = fila.shift();
+    if (d && !entsAt(a, b).length && !Ch().em(M.id, a, b)) { if (!tapa(a, b)) return [a, b]; atras = atras || [a, b]; }
+    if (d < 4) for (const [dx, dy] of d ? DIRS : [DIRS[P.dir]].concat(DIRS)) { const u = a + dx, v = b + dy, k = u + ',' + v; if (vi.has(k) || blocked(u, v, P) || warpAt(u, v)) continue; vi.add(k); fila.push([u, v, d + 1]); }
+  }
+  return atras || [x0, y0];
+};
 function interact() {
   const [dx, dy] = DIRS[P.dir];
   let x = P.x + dx, y = P.y + dy;
   let list = entsAt(x, y).filter((e) => e.t !== 'plate');
   if (!list.length && ['counter', 'table', 'stall', 'altar'].includes(M.objAt(x, y))) list = entsAt(x + dx, y + dy).filter((e) => e.t === 'npc');
   const e = list.find((q) => q.t !== 'warp') || list[0];
-  if (!e && on()) { const g = G.On.quemEsta([[x, y], [P.x, P.y]]); if (g) { G.On.pessoa(g); return; } }
+  if (!e) { const v = vizinho(); if (v) { if (v.d) G.On.pega(v.d); else G.On.pessoa(v.g); return; } }
   if (!e) { flavor(x, y); return; }
   const s = e.s;
   switch (e.t) {
@@ -488,13 +507,13 @@ function emVolta(x, y, w, h, gente) {
   });
   return l;
 }
-// vai: { alvo (ente), g (outro jogador) ou x, y (casa), marca }
+// vai: { alvo (ente), g (outro jogador), d (coisa largada em x, y) ou x, y (casa), marca }
 function traca(vai) {
   const x0 = P.moving ? P.tx : P.x, y0 = P.moving ? P.ty : P.y, w = M.w, { de, fila } = rede(x0, y0), e = vai.alvo;
   let fins = null;
   if (e) fins = emVolta(e.x, e.y, e.w, e.h, e.t === 'npc');
   else if (vai.g) { const o = Mu().outros.get(vai.g); if (!o) return null; fins = emVolta(o.x, o.y, 1, 1); }
-  else if (de[vai.y * w + vai.x] < 0 && temOlhar(vai.x, vai.y)) fins = emVolta(vai.x, vai.y, 1, 1);
+  else if (vai.d || (de[vai.y * w + vai.x] < 0 && temOlhar(vai.x, vai.y))) fins = emVolta(vai.x, vai.y, 1, 1);
   let c = -1, face = -1;
   if (fins) { const m = new Map(); for (const [a, b, d] of fins) if (M.inside(a, b) && !m.has(b * w + a)) m.set(b * w + a, d); c = fila.find((k) => m.has(k) && !(k !== fila[0] && warpAt(k % w, Math.floor(k / w)))); if (c == null) c = -1; else face = m.get(c); }
   else if (de[vai.y * w + vai.x] >= 0) c = vai.y * w + vai.x;
@@ -527,6 +546,7 @@ function segueRota() {
   P.dir = r.face; P.turnT = 0;
   if (v.alvo && v.alvo.t === 'enemy') { if (nearEnemy()) fightEnemy(v.alvo); return; }
   if (v.g) { const g = Mu().gente.get(v.g); if (g) G.On.pessoa(g); return; }
+  if (v.d) { const d = Ch().acha(v.d); if (d && d.m === M.id) G.On.pega(d); return; }
   interact();
 }
 function refazRota() { const v = rota.vai; v.n = (v.n | 0) + 1; rota = v.n < 6 ? traca(v) : null; if (rota) rota.vai = v; }
@@ -534,7 +554,7 @@ function refazRota() { const v = rota.vai; v.n = (v.n | 0) + 1; rota = v.n < 6 ?
 function tocaMundo(mx, my) {
   const R = G.Render, x = (mx * R.K) / R.S + cam.x, y = (my * R.K) / R.S + cam.y, cx = Math.floor(x / 16), cy = Math.floor(y / 16);
   if (!M.inside(cx, cy)) return;
-  let alvo = null, g = null, bd = 1e9;
+  let alvo = null, g = null, d = null, bd = 1e9;
   const testa = (X, Y, w, h, f) => { const q = Math.max(X - 3 - x, x - X - w - 3, Y - 2 - y, y - Y - h - 3); if (q > 0) return; const d = Math.hypot(x - X - w / 2, y - Y - h / 2); if (d < bd) { bd = d; f(); } };
   for (const e of ents) {
     if (!e.vis || !['npc', 'enemy', 'chest', 'sign', 'board', 'save', 'lever', 'gate', 'mirror', 'beam', 'receptor', 'spikes', 'obj'].includes(e.t)) continue;
@@ -543,13 +563,16 @@ function tocaMundo(mx, my) {
     testa(e.px - lado, e.py - alto, e.w * 16 + lado * 2, e.h * 16 + alto, () => { alvo = e; });
   }
   if (on()) for (const o of Mu().outros.values()) testa(o.px, o.py - 10, 16, 26, () => { alvo = null; g = o.pid; });
+  if (on()) for (const q of Ch().lista(M.id)) testa(q.x * 16, q.y * 16, 16, 16, () => { alvo = g = null; d = q; });
+  if (on() && !alvo && !g && !d) d = Ch().acha(G.On.nomeEm(mx, my)) || null; // o nome vale como a coisa
   if (M.spec.escorrega && !alvo) { // no gelo não dá para escolher onde parar: o toque só dá a direção
     const dx = x - P.px - 8, dy = y - P.py - 8; if (!P.moving && Math.hypot(dx, dy) > 8) { P.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 1) : (dy > 0 ? 0 : 3); P.turnT = 0; P.justTurned = false; tryMove(P.dir); } return;
   }
-  if (!alvo && !g && cx === P.x && cy === P.y) { rota = null; return; }
-  const v = { alvo, g, x: cx, y: cy, mx: alvo ? alvo.x : cx, my: alvo ? alvo.y : cy };
+  if (d && !P.moving && d.x === P.x && d.y === P.y) { rota = null; G.On.pega(d); return; } // já está em cima
+  if (!alvo && !g && !d && cx === P.x && cy === P.y) { rota = null; return; }
+  const v = { alvo, g, d: d && d.id, x: d ? d.x : cx, y: d ? d.y : cy, mx: alvo ? alvo.x : d ? d.x : cx, my: alvo ? alvo.y : d ? d.y : cy };
   rota = traca(v); marca = { t: 0, ok: !!rota, v, c: alvo && alvo.t === 'enemy' ? '#e43b44' : '#fee761' };
-  if (rota && !alvo && !g && rota.casas.length) { const f = rota.casas[rota.casas.length - 1]; if (rota.face < 0) { v.mx = f[0]; v.my = f[1]; } }
+  if (rota && !alvo && !g && !d && rota.casas.length) { const f = rota.casas[rota.casas.length - 1]; if (rota.face < 0) { v.mx = f[0]; v.my = f[1]; } }
   G.Cel.vibra(5);
 }
 let marca = null; // sinal no chão de onde a pessoa tocou
@@ -560,9 +583,9 @@ function acaoCel(e) {
     case 'chest': return e.opened ? ['Ver', 'bau'] : ['Abrir', 'bau']; case 'item': return ['Pegar', 'palm']; case 'gate': return ['Abrir', 'key']; case 'lever': return ['Puxar', 'gear'];
     case 'mirror': return ['Girar', 'haste']; case 'spikes': return ['Desarmar', 'dagger']; case 'warp': return ['Entrar', 'porta']; default: return ['Ver', 'eye'];
   }
-  const [dx, dy] = DIRS[P.dir], x = P.x + dx, y = P.y + dy;
-  if (on() && G.On.quemEsta([[x, y], [P.x, P.y]])) return ['Falar', 'fala'];
-  return temOlhar(x, y) ? ['Ver', 'eye'] : null;
+  const [dx, dy] = DIRS[P.dir], v = vizinho();
+  if (v) return v.g ? ['Falar', 'fala'] : Ch().livre(v.d) || v.d.meu ? ['Pegar', 'palm'] : ['Ver', 'eye'];
+  return temOlhar(P.x + dx, P.y + dy) ? ['Ver', 'eye'] : null;
 }
 function posJogador() {
   const k = P.moving ? Math.min(1, P.prog) : 1;
@@ -643,6 +666,7 @@ EX.centro = () => (M && P ? [P.px + 8 - cam.x, P.py + 4 - cam.y] : null); // ond
 EX.presa = () => busy;
 EX.solta = () => { busy = false; EX.wait = null; if (M) refresh(); };
 EX.onLockLost = function () { if (on() && G.On.escFala()) return; if (G.scene.top === EX && !busy && !G.Render.trans) openMenu(); };
+EX.abreMenu = openMenu;
 function openMenu(tab) { rota = null; G.Cel.quer = null; G.A.sfx('confirm'); busy = true; EX.wait = () => { busy = false; refresh(); EX.rebuildFollowers(); }; G.scene.push(G.SC.menu, { tab }); }
 EX.update = function (dt) {
   if (!M) return;
@@ -669,7 +693,7 @@ EX.update = function (dt) {
     const ja = pede; pede = null;
     if (G.Cel.quer) { openMenu(G.Cel.quer === 'menu' ? null : G.Cel.quer); return; }
     if (I.p('Escape')) { openMenu(); return; }
-    if (E || (ja === 'E' && facingInteractable())) { interact(); return; }
+    if (E || (ja === 'E' && (facingInteractable() || (vizinho() || {}).d))) { interact(); return; }
     if (F || (ja === 'F' && nearEnemy())) { const e = nearEnemy(); if (e) { fightEnemy(e); return; } G.notify(G.Cel.on ? 'Nenhum inimigo por perto. Chegue perto de um monstro para lutar.' : 'Nenhum inimigo por perto. (F inicia combate com um inimigo próximo)', '#8b8398'); }
     if (I.p('KeyI')) { openMenu('inv'); return; }
   }
@@ -809,6 +833,18 @@ function drawBeam(x, bx, by, bd, kind, camv) {
   seg('#fee761', 4); seg('#ffffff', 2);
   x.globalAlpha = 1;
 }
+// o que os jogadores largaram. Acabou de cair: vem do alto. Acabei de pedir: já voa para a minha mão. i: quantas coisas há nesta casa antes desta
+function drawLargado(x, d, i, camv) {
+  const a = G.S.Net.cfg.agora(), cai = clamp((a - d.em) / 260, 0, 1), p = Ch().pedindo(d.id), k = p ? Math.min(1, p / 200) * 0.9 : 0;
+  const X = lerp(d.x * 16 + (i ? [5, -5, 0][(i - 1) % 3] : 0), P.px, k) - camv.x, Y = lerp(d.y * 16 + (i > 2 ? 3 : 0), P.py - 8, k) - camv.y - (1 - cai) * (1 - cai) * 14;
+  if (X < -20 || Y < -20 || X > G.Render.vw + 20 || Y > G.Render.vh + 20) return;
+  const bx = Math.round(X), ch = Math.round(Y), by = ch + Math.round(Math.sin(t * 3 + d.x + d.y) * 1.2);
+  x.globalAlpha = (0.3 + 0.7 * cai) * (Ch().livre(d) || d.meu ? 1 : 0.6);
+  if (!p) { x.fillStyle = 'rgba(10,7,16,0.34)'; x.fillRect(bx + 4, ch + 14, 8, 2); x.fillRect(bx + 5, ch + 13, 6, 4); }
+  const ic = Ch().icone(d); G.Icons.drawW(x, G.Icons.has(ic) ? ic : 'quest', bx + 2, by + 1);
+  x.globalAlpha = 1;
+  if (Math.sin(t * 5 + d.x * 3 + d.y) > 0.6) { x.fillStyle = '#ffffff'; x.fillRect(bx + 12, by, 1, 3); x.fillRect(bx + 11, by + 1, 3, 1); }
+}
 // um desenho com defeito fica de fora, mas não leva os outros junto
 const comCuidado = (x, f) => { try { f(); } catch (e) { x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; G.showErr(e, true); } };
 function drawWorld(x, camv) {
@@ -818,6 +854,7 @@ function drawWorld(x, camv) {
   const hsh = G.R.Chars.sheet(G.st.hero.look);
   for (const f of fol) list.push({ y: f.py - 0.5, f: () => { const sh = G.R.Chars.sheet(f.c.look); const X = Math.round(f.px - camv.x), Y = Math.round(f.py - camv.y); shadow(x, X, Y, 10); drawChar(x, sh, f.moving && P.moving ? 1 + (f.step % 2) : 0, ROW[f.dir], X, Y); } });
   list.push({ y: P.py, f: () => { const X = Math.round(P.px - camv.x), Y = Math.round(P.py - camv.y); shadow(x, X, Y, 10); drawChar(x, hsh, P.moving && !P.esc ? 1 + (P.step % 2) : 0, ROW[P.dir], X, Y); } });
+  if (on()) { const n = {}; for (const d of Ch().lista(M.id)) { const k = d.x + ',' + d.y, i = n[k] | 0; n[k] = i + 1; list.push({ y: Ch().pedindo(d.id) ? P.py + 1 : d.y * 16 - 100, f: () => drawLargado(x, d, i, camv) }); } }
   if (on()) for (const o of Mu().outros.values()) {
     const g = Mu().gente.get(o.pid), X = Math.round(o.px - camv.x), Y = Math.round(o.py - camv.y);
     if (!g || X < -20 || Y < -20 || X > G.Render.vw + 20 || Y > G.Render.vh + 30) continue;
@@ -846,6 +883,7 @@ function paisagem(dt, top) {
     L.push({ x: P.px + 8, y: P.py + 4, r: G.S.Inv.count('lanterna') ? 96 : 60, c: '#feae34', flick: 1 });
     for (const e of ents) if (e.vis && (e.t === 'save' || e.t === 'beam' || (e.t === 'receptor' && e.lit) || (e.t === 'obj' && ['seal', 'glow', 'crystal', 'portal', 'runa', 'fenda', 'coroa', 'trono'].includes(e.s.art)) || (e.t === 'warp' && e.s.art === 'portal') || e.s.fantasma)) L.push({ x: e.px + 8, y: e.py, r: e.t === 'beam' ? 52 : e.s.art === 'runa' ? 28 : 40, c: e.t === 'beam' || e.t === 'receptor' ? '#fee761' : (e.s.art === 'portal' && !e.s.luar) || e.s.art === 'fenda' || e.s.art === 'coroa' || (e.s.art === 'trono' && !G.st.flags.jogo_zerado) ? '#d68ee8' : e.s.color || '#5fd3c7' });
     if (on()) for (const o of Mu().outros.values()) L.push({ x: o.px + 8, y: o.py + 4, r: 52, c: '#feae34' });
+    if (on()) for (const d of Ch().lista(M.id)) L.push({ x: d.x * 16 + 8, y: d.y * 16 + 8, r: 22, c: '#fee761' });
     for (let i = 0; i < beams.length; i += 3) L.push({ x: beams[i][0] * 16 + 8, y: beams[i][1] * 16 + 8, r: 22, c: '#fee761' });
     R.lighting(dark, cam, L, M.spec.tint);
   } else if (M.spec.tint) R.lighting(0, cam, [], M.spec.tint);
@@ -897,7 +935,7 @@ function drawHUD(top) {
   U.text(fmtGold(st.gold), 21, U.H - 15, U.C.gold);
   // dicas de tecla
   const fe = top ? facingInteractable() : null;
-  if (on()) G.On.hud({ toUI, keyCap, P, M, ents, top, busy, fe, near: top && !busy ? nearEnemy() : null, y: y + (mem.some((c) => c.apts > 0 || c.spts > 0) ? 15 : 0) });
+  if (on()) G.On.hud({ toUI, keyCap, P, M, ents, top, busy, fe, vz: top && !busy && !fe && !P.moving ? vizinho() : null, near: top && !busy ? nearEnemy() : null, y: y + (mem.some((c) => c.apts > 0 || c.spts > 0) ? 15 : 0) });
   if (top) {
     let te = null;
     if (fe && !P.moving && !busy) { const [ux, uy] = toUI(fe.px + 8 + (fe.w - 1) * 8, fe.py - 14); te = [ux - 5, uy - 10]; keyCap('E', te[0], te[1]); }
@@ -940,10 +978,10 @@ function hudCel(top) {
     else for (let i = 0; i < 7; i++) { U.rect(x + s / 2 - 3 + i, y + s / 2 - 3 + i, 1, 1, '#e43b44'); U.rect(x + s / 2 + 3 - i, y + s / 2 - 3 + i, 1, 1, '#e43b44'); }
   }
   const fe = top ? facingInteractable() : null, en = top && !busy ? nearEnemy() : null, ac = vivo && !P.moving ? acaoCel(fe) : null;
-  const falas = !linha ? 0 : G.On.hudCel({ toUI, P, M, ents, top, busy, fe, near: en, base });
+  const vz = ac && !fe && linha ? vizinho() : null, falas = !linha ? 0 : G.On.hudCel({ toUI, P, M, ents, top, busy, fe, vz, near: en, base });
   // o que dá para fazer com quem está na frente
   if (ac && fe && fe.t !== 'enemy') { const [x, y] = toUI(fe.px + 8 + (fe.w - 1) * 8, fe.py - (fe.t === 'npc' ? 13 : 5)); balaoCel(ac[1], x, y - 3); }
-  if (ac && !fe && linha) { const [dx, dy] = DIRS[P.dir], g = G.On.quemEsta([[P.x + dx, P.y + dy]]), q = g && Mu().outros.get(g.pid); if (q && !G.On.falando(g.pid)) { const [x, y] = toUI(q.px + 8, q.py - 11); balaoCel('fala', x, y - 14); } }
+  if (vz && vz.g) { const [dx, dy] = DIRS[P.dir], g = G.On.quemEsta([[P.x + dx, P.y + dy]]), q = g && Mu().outros.get(g.pid); if (q && !G.On.falando(g.pid)) { const [x, y] = toUI(q.px + 8, q.py - 11); balaoCel('fala', x, y - 14); } }
   if (en) { const [x, y] = toUI(en.px + 8, en.py - 14 - (en.s.escala > 1 ? 10 * en.s.escala : 0)); balaoCel('swords', x, y - 3); }
 
   // ---- alto da tela: o grupo, o lugar e o ouro

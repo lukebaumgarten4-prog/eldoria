@@ -181,9 +181,13 @@ const Net = (() => {
     sair() {
       if (!this.vivo) return;
       this.vivo = false;
-      if (N.ponte) {
-        if (!N.ponte.sala && N.ponte.ligado()) N.ponte.publicar(this.nome, JSON.stringify({ i: N.me, f: 1, s: ++this.s }));
-        N.ponte.largar(this.nome, this);
+      const P = N.ponte;
+      if (P) {
+        if (!P.sala && P.ligado()) {
+          if (this.sujo.size && this.sessao === P.sessao) { const d = {}; for (const k of this.sujo) d[k] = this.meu[k]; P.publicar(this.nome, JSON.stringify({ i: N.me, s: ++this.s, d })); } // o que mudou no último instante
+          P.publicar(this.nome, JSON.stringify({ i: N.me, f: 1, s: ++this.s }));
+        }
+        P.largar(this.nome, this);
       }
       N.canais.delete(this.nome);
     }

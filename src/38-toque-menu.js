@@ -187,6 +187,12 @@ function bolsa(q) {
   u.panel(x, y, w, h, 'inset');
   const itens = E.naCat(E.cat), cols = w >= 400 ? 2 : 1, cw = Math.floor((w - 8) / cols);
   K.rola('inv', x + 1, y + 1, w - 2, h - 2, (y0) => {
+    if (E.online()) { // rola junto com a lista
+      const n = G.S.Chao.meus, m = n ? Math.floor((w - 11) / 2) : w - 8;
+      if (u.btn(x + 4, y0 + 4, m, 25, 'Largar ouro', { icon: 'coin', dis: G.st.gold < 1 })) G.On.querLargar();
+      if (n && u.btn(x + 7 + m, y0 + 4, m, 25, 'Recolher (' + n + ')', { icon: 'palm' })) G.On.recolhe();
+      y0 += 30;
+    }
     const yy = K.secao(E.CATS.find((q) => q[0] === E.cat)[1], x + 3, y0 + 2, w - 8, { dir: itens.length ? '' : 'nada aqui ainda' });
     itens.forEach((it, i) => {
       const b = G.S.Items.base(it), X = x + 4 + (i % cols) * cw, Y = yy + Math.floor(i / cols) * 30, modo = E.serve(it), why = modo === 'veste' ? G.S.Char.canEquip(c, it) : null, L = Y > y - 30 && Y < y + h ? G.S.Items.tipLines(it, null) : null;
@@ -207,6 +213,10 @@ function item(it) {
     const l = G.S.Party.members(), resta = () => G.st.inv.includes(it) && it.n > 0; f.cols = l.length > 1 ? 2 : 1;
     f.acoes = () => { if (!resta()) { K.fecha(); return []; } f.sub = 'Você tem ' + it.n; return l.map((q) => ({ n: (l.length > 1 ? '' : 'Usar em ') + q.name + ' ' + q.hp + '/' + G.S.Char.stats(q).maxHp, fica: true, fn: () => E.usa(it, q) })); };
     if (l.length > 1) f.linhas = f.linhas.concat([{ sep: 1 }, { t: 'Usar em quem?', c: C.gold }]);
+  }
+  if (E.online() && G.S.Chao.podeLargar(it)) {
+    const a = f.acoes, larga = { n: 'Largar no chão', ic: 'palm', fn: () => G.On.querLargar(it) };
+    f.acoes = typeof a === 'function' ? () => { const l = a(); return l.length ? l.concat([larga]) : l; } : a.concat([larga]);
   }
   G.folha(f);
 }
@@ -249,11 +259,12 @@ function mundo(x, y, w, h, largo, mw, mh) {
 
 // ------------------------------------------------------------ OPÇÕES
 const COMO = [
+  ['Conta', 'Na tela de título, toque em Conta para jogar os mesmos jogos aqui e no computador. Quem começa outra aventura encontra a anterior em Continuar, nos Guardados.'],
   ['Andar', 'Arraste o direcional, ou toque no chão para o herói ir até lá.'], ['Agir', 'O botão grande muda conforme o que está na frente: conversar, abrir, ler, pegar. Tocar direto na pessoa ou no baú também vale.'],
   ['Lutar', 'O botão vermelho acende perto de um inimigo.'], ['Batalha', 'Escolha a ação e depois o alvo. O "i" explica cada habilidade, e tocar numa criatura mostra como ela está.'],
   ['Segurar', 'Segure o dedo num botão para ler o que ele faz. Na batalha, segurar acelera as animações.'], ['Rolar', 'Listas compridas rolam com o dedo.'],
 ];
-const COMO_ON = [['Chat', 'O botão Chat abre o teclado e fala com todos no mundo.'], ['Grupo', 'Fique de frente para alguém e toque em Falar, ou use a aba Online, para convidar. O convite de outra pessoa aparece no alto da tela.'], ['Ajudar', 'Perto da luta de outra pessoa, o botão vermelho vira Ajudar.']];
+const COMO_ON = [['Chat', 'O botão Chat abre o teclado e fala com todos no mundo.'], ['Grupo', 'Fique de frente para alguém e toque em Falar, ou use a aba Online, para convidar. O convite de outra pessoa aparece no alto da tela.'], ['Ajudar', 'Perto da luta de outra pessoa, o botão vermelho vira Ajudar.'], ['Largar', 'Na Bolsa, toque em um item e escolha Largar no chão. Largar ouro fica no alto da lista. Em grupo, só o grupo pode pegar.'], ['Pegar', 'Toque no que está no chão, ou chegue perto e use o botão Pegar. O que ninguém pega volta para quem largou.']];
 const REGRAS = ['O herói sempre age primeiro na batalha. Depois a ordem segue a Velocidade.', 'Chefes poderosos podem agir mais de uma vez por rodada. A fila de turnos, no alto da tela, mostra quando.', 'Atributos e habilidades sobem a cada nível: distribua nas abas Herói e Árvore.'];
 G.comoJogar = function (id, x, y, w, h, on) { // também usado na tela de título
   K.rola(id, x, y, w, h, (y0) => {
@@ -305,7 +316,7 @@ function opcoes({ x, y, w, h }) {
     return;
   }
   const B = (n, ic, fn, o) => [n, ic, fn, o || {}], l = on ? [] : [B('Salvar jogo', 'save', () => G.scene.push(G.SC.saveui, { mode: 'save' }), { dis: G.D.MAPS[G.st.world.map].noSave }), B('Carregar jogo', 'book', () => G.scene.push(G.SC.saveui, { mode: 'load' }))];
-  l.push(B('Configurações', 'gear', () => { E.vista = 'cfg'; }), B('Como jogar', 'quest', () => { E.vista = 'keys'; }));
+  l.push(B('Conta', 'key', () => G.scene.push(G.SC.conta)), B('Configurações', 'gear', () => { E.vista = 'cfg'; }), B('Como jogar', 'quest', () => { E.vista = 'keys'; }));
   if (G.Cel.podeCheia() && !G.Cel.instalado()) l.push(B(G.Cel.cheia() ? 'Sair da tela cheia' : 'Tela cheia', 'eye', null, { direto: G.Cel.telaCheia }));
   l.push(B(on ? 'Sair do mundo online' : 'Voltar ao título', 'exit', () => { if (on) G.folha({ t: 'Sair do mundo online?', ic: 'exit', linhas: 'Seu personagem fica salvo no lugar em que está, e você sai do grupo.', acoes: [{ n: 'Sair', forte: true, fn: () => { G.On.sai(); G.scene.replace(G.SC.online); } }], fechar: 'Ficar' });
     else G.folha({ t: 'Voltar ao título?', ic: 'exit', linhas: 'O que aconteceu desde o último salvamento se perde se você sair sem salvar.', acoes: [{ n: 'Salvar e sair', ic: 'save', forte: true, fn: () => { G.S.Save.auto(true); G.scene.replace(G.SC.title); } }, { n: 'Sair sem salvar', fn: () => G.scene.replace(G.SC.title) }], fechar: 'Continuar jogando' }); }));
@@ -317,8 +328,8 @@ function opcoes({ x, y, w, h }) {
       if (u.btn(X, Y, cw - 4, 30, n, { icon: icone(ic), dis: o.dis, fundo: !!o.direto }) && fn) { fn(); return yy; }
       if (o.direto) { const a = u.visivel(X, Y, cw - 4, 30); if (a) G.Cel.poeDireto(Object.assign(a, { fn: o.direto })); }
     }
-    yy += Math.ceil(l.length / cols) * 33 + 5;
-    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho, separado dos salvamentos da história.' : 'O jogo também salva sozinho: a cada minuto, ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
+    yy += Math.ceil(l.length / cols) * 33 + 5; const a = G.Conta.linha(x + 4, yy, w - 12); if (a) yy += a + 5;
+    yy += u.wrap(on ? 'O personagem online é salvo sozinho neste aparelho' + (G.S.Conta.tem ? ' e na sua conta' : '') + ', separado dos salvamentos da história.' : 'O jogo também salva sozinho: a cada minuto, ao entrar em cidades, ao concluir missões, depois de chefes e quando você sai do navegador.', x + 3, yy, w - 8, C.mute);
     return yy + 4;
   });
 }

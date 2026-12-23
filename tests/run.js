@@ -412,8 +412,8 @@ section('salvamentos estragados');
     ['mundo pela metade', (s) => { s.world = { map: 'campos', x: 5, y: 5 }; delete s.flags; delete s.lore; delete s.rep; delete s.guild; delete s.stats; }, () => G.st.world.visited && G.st.flags && Array.isArray(G.st.lore) && G.st.guild.rank === 0], ['sem resumo', (s, d) => { delete d.meta; }, () => S.read('auto').meta.nome === 'Ayla'],
   ]) { ok(com(f), n + ': abre'); ok(prova(), n + ': consertado'); ok(usa(), n + ': dá para jogar e gravar de novo'); }
   // gravação de minuto em minuto: nunca por cima do que outra aba gravou depois
-  novo(); S.write('auto'); { const d = le(K); d.at = Date.now() + 5e3; d.st.gold = 999; S.lsSet(K, JSON.stringify(d)); } ok(S.quieto() === false && le(K).st.gold === 999, 'outra aba gravou depois: esta não passa por cima');
-  S.load('auto'); { const d = le(K); d.at = Date.now() - 5; S.lsSet(K, JSON.stringify(d)); } G.st.gold = 1000; ok(S.quieto() === true && le(K).st.gold === 1000, 'a gravação silenciosa vale para quem está jogando'); limpa();
+  novo(); S.write('auto'); { const d = le(K); d.at = Date.now() + 5e3; d.st.gold = 999; d.st.li.outra = 1; S.lsSet(K, JSON.stringify(d)); } ok(S.quieto() === false && le(K).st.gold === 999, 'outra aba gravou depois: esta não passa por cima');
+  S.load('auto'); G.st.gold = 1000; ok(S.quieto() === true && le(K).st.gold === 1000, 'a gravação silenciosa vale para quem está jogando'); limpa();
 }
 // quem chega a um lugar sempre pode dar um passo (o jogo devolve à entrada do mapa quem abre um salvamento preso)
 for (const id of mapIds) {
