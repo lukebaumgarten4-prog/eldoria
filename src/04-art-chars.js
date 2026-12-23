@@ -276,9 +276,11 @@ const Chars = (() => {
     if (++nOne > 900) { ocache = {}; nOne = 1; }
     return (ocache[key] = outlineCanvas(a.c, OUT));
   }
+  const rapido = new WeakMap(); // celular: a mesma aparência é conferida quatro vezes por segundo, não a cada quadro
   function sheet(Lraw) {
+    const cel = G.Cel && G.Cel.on, r = cel && Lraw && rapido.get(Lraw); if (r && r.cache === cache && G.time - r.t < 0.25 && G.time >= r.t) return r.c;
     const key = JSON.stringify(Lraw);
-    if (cache[key]) return cache[key];
+    if (cache[key]) { if (cel && Lraw) rapido.set(Lraw, { c: cache[key], cache, t: G.time }); return cache[key]; }
     const L = defaults(Lraw);
     const { c, x } = mkCanvas(48, 96);
     for (let f = 0; f < 3; f++) {

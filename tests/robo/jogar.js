@@ -1,15 +1,16 @@
 // joga um capítulo inteiro da história no navegador, andando, conversando e lutando de verdade
-// node jogar.js <capítulo> [classe] [porta] [lado=0|1]
+// node jogar.js <capítulo> [classe] [porta] [lado=0|1]      CELULAR=galaxy joga pelo toque (nomes em cdp.js)
 const { launch, sleep, SAIDA, PAGINA } = require('./cdp.js'), fs = require('fs'), path = require('path');
-const CAP = process.argv[2], CLS = process.argv[3] || 'guerreiro', PORTA = +process.argv[4] || 9600, LADO = process.argv[5] === '1', NOME = process.env.NOME || '';
+const CAP = process.argv[2], CLS = process.argv[3] || 'guerreiro', PORTA = +process.argv[4] || 9600, LADO = process.argv[5] === '1', CELULAR = process.env.CELULAR || '', NOME = (process.env.NOME || '') + (CELULAR ? '_' + CELULAR : '');
 const passos = require('./passos.js')(LADO);
 (async () => {
   const b = await launch({ port: PORTA }); const T0 = Date.now();
-  const p = await b.page(PAGINA, { w: 1000, h: 640, incognito: true, before: "window.__raf=[];window.requestAnimationFrame=(f)=>{window.__raf.push(f);return 1};setInterval(()=>{if(!window.__motor){const l=window.__raf.splice(0);for(const f of l)f(performance.now())}},16);" });
+  const p = await b.page(PAGINA, { w: 1000, h: 640, celular: CELULAR, incognito: true, before: "window.__raf=[];window.requestAnimationFrame=(f)=>{window.__raf.push(f);return 1};setInterval(()=>{if(!window.__motor){const l=window.__raf.splice(0);for(const f of l)f(performance.now())}},16);" });
   try {
     await p.waitFor('window.G&&G.scene&&G.scene.top===G.SC.title', 20000);
     await p.eval(fs.readFileSync(path.join(__dirname, 'robo_pagina.js'), 'utf8') + ';1');
     await p.eval('G.settings.music=0;G.settings.sfx=0;G.settings.lockMouse=false;ROBO.liga();1');
+    if (CELULAR && !(await p.eval('G.Cel.on'))) throw new Error('o jogo não reconheceu o celular');
     const ant = path.join(SAIDA, 'cap_' + (+CAP - 1) + '_' + CLS + (LADO ? '_l' : '') + NOME + '.json');
     if (CAP === '1') await p.eval(`G.S.Game.newGame('${CLS}',null,{name:'Robo',g:'f'});G.scene.replace(G.SC.explore,{newGame:true});1`);
     else await p.eval(`localStorage.setItem(${JSON.stringify(JSON.parse(fs.readFileSync(ant, 'utf8')).k)},${JSON.stringify(JSON.parse(fs.readFileSync(ant, 'utf8')).v)});G.S.Save.load('auto');G.scene.replace(G.SC.explore);1`);

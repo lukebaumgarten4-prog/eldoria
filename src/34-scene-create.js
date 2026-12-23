@@ -119,24 +119,89 @@ function editor(x, y, w, h) {
     }
   });
 }
+// ---------------------------------------------------------------- editor no celular
+// em pé: prévia e apelido em cima, abas e opções embaixo; deitado: prévia à esquerda, opções à direita
+function editorCel(x, y, w, h) {
+  const U = G.UI, K = G.Kit, C = U.C, pe = w < h * 1.25, lw = pe ? w : 134, L = ed.look;
+  const campo = (X, Y, W) => { // apelido e tratamento
+    const grava = (v) => { ed.name = Lk().nick(v); }, nome = U.field('apelido', X, Y, W, 25, ed.name, { max: Lk().NICK_MAX, filter: Lk().typing, ph: 'Apelido', label: 'Apelido do herói', enter: grava, esc: grava, blur: grava });
+    if (G.TextField.id === 'apelido') ed.name = nome;
+    const r = K.faixas(X, Y + 28, W, 24, [['m', 'ele'], ['f', 'ela']], ed.g === 'f' ? 'f' : 'm'); if (r) ed.g = r;
+  };
+  const sorte = (X, Y, W) => {
+    const m = Math.floor(W / 2);
+    if (U.btn(X, Y, m - 1, 24, 'Sortear')) { ed.look = Lk().random(ed.cls); ed.touched = true; }
+    if (U.btn(X + m, Y, W - m, 24, 'Padrão')) { ed.look = Lk().clean(G.LOOKS[ed.cls]); ed.touched = false; }
+  };
+  const boneco = (X, Y, W, sc) => { // tocar no boneco também gira
+    U.panel(X, Y, W, 24 * sc + 7, 'inset'); preview(X + (W >> 1) - 8 * sc, Y + 3, sc, ed.look, TURN[ed.dir]);
+    const m = Y + ((24 * sc + 7) >> 1), seta = (a, s) => { for (let i = 0; i < 5; i++) U.rect(a + (s < 0 ? i : 4 - i), m - i, 1, i * 2 + 1, C.ink2); };
+    seta(X + 6, -1); seta(X + W - 11, 1);
+    if (U.click(X, Y, W >> 1, 24 * sc + 7)) { ed.dir = (ed.dir + 3) % 4; G.A.sfx('click'); } if (U.click(X + (W >> 1), Y, W >> 1, 24 * sc + 7)) { ed.dir = (ed.dir + 1) % 4; G.A.sfx('click'); }
+  };
+  let rx, ry, rw, rh;
+  if (pe) { boneco(x, y, 88, 3); campo(x + 92, y, w - 92); sorte(x + 92, y + 55, w - 92); rx = x; ry = y + 83; rw = w; rh = h - 83; }
+  else { const sc = h >= 190 ? 3 : 2; campo(x, y, lw); boneco(x, y + 55, lw, sc); sorte(x, y + 58 + 24 * sc + 7, lw); rx = x + lw + 4; ry = y; rw = w - lw - 4; rh = h; }
+  // abas
+  const tabs = [{ id: 'modelos', n: 'Modelos' }].concat(Lk().TABS), nat = tabs.map((q) => U.tw(q.n)), folga = (rw - nat.reduce((a, b) => a + b, 0)) / tabs.length; let p = rx;
+  tabs.forEach((q, i) => { const a = Math.round(p); p += nat[i] + folga; if (U.btn(a, ry, Math.round(p) - a - (i < tabs.length - 1 ? 1 : 0), 24, '', { sel: ed.tab === q.id })) { ed.tab = q.id; U.resetScroll('skin'); } U.text(q.n, (a + Math.round(p)) / 2, ry + 8, ed.tab === q.id ? C.gold2 : C.ink, { align: 'center' }); });
+  ry += 27; rh -= 27;
+  U.panel(rx, ry, rw, rh, 'inset');
+  // uma casa da grade; devolve true quando tocada
+  const casa = (X, Y, W, H, on, pinta) => { const c = U.click(X, Y, W, H), a = U.hover(X, Y, W, H) && U.mdown; U.rect(X, Y, W, H, on ? C.gold2 : a ? '#8f6c3a' : '#0f0b14'); pinta(a); if (c) G.A.sfx('click'); return c; };
+  K.rola('skin', rx + 1, ry + 1, rw - 2, rh - 2, (y0) => {
+    const iw = rw - 10; let yy = y0 + 5;
+    if (ed.tab === 'modelos') {
+      yy += U.wrap('Escolha um ponto de partida e mude o que quiser nas outras abas.', rx + 6, yy, iw - 4, C.ink2) + 4;
+      const list = G.D.CLASS_ORDER.map((k) => ({ L: G.LOOKS[k] })).concat(Lk().MODELOS), cols = Math.max(4, Math.floor(iw / 33)), cw = iw / cols;
+      list.forEach((m, i) => {
+        const X = Math.round(rx + 5 + (i % cols) * cw), Y = yy + Math.floor(i / cols) * 34, W = Math.floor(cw) - 2;
+        if (casa(X, Y, W, 32, Lk().same(m.L, L), (a) => { U.rect(X + 1, Y + 1, W - 2, 30, a ? '#3a2f48' : '#241d2e'); U.img(G.R.Chars.one(m.L), 0, 0, 16, 24, X + ((W - 16) >> 1), Y + 4, 1); })) { ed.look = Lk().clean(m.L); ed.touched = true; }
+      });
+      return yy + Math.ceil(list.length / cols) * 34 + 3;
+    }
+    for (const fd of Lk().TABS.find((q) => q.id === ed.tab).f) {
+      if (!shown(fd, L)) continue;
+      const ch = choices(fd, L), pic = fd.t === 'opc', cur = Lk().get(L, fd.k), alvo = pic ? 27 : fd.t === 'liga' ? 64 : 25, cols = Math.max(1, Math.floor(iw / alvo)), cw = fd.t === 'liga' ? 64 : iw / cols, H = pic ? 32 : 25;
+      const sem = ch.find((q) => q.v === cur || (q.v == null && cur == null));
+      U.text(fd.n, rx + 6, yy, C.gold); if (sem && sem.tip) U.text(U.fit(sem.tip, iw - U.tw(fd.n) - 14), rx + iw + 2, yy, C.mute, { align: 'right' }); yy += 12;
+      ch.forEach((o, i) => {
+        const X = Math.round(rx + 5 + (i % cols) * cw), Y = yy + Math.floor(i / cols) * H, W = Math.floor(cw) - 2, hh = H - 2, on = o === sem;
+        if (Y > ry + rh || Y + H < ry) return;
+        if (casa(X, Y, W, hh, on, (a) => {
+          if (pic) { U.rect(X + 1, Y + 1, W - 2, hh - 2, a ? '#3a2f48' : '#241d2e'); U.img(G.R.Chars.one(o.pic), 0, 0, 16, 24, X + ((W - 16) >> 1), Y + 3, 1); }
+          else if (o.txt) { U.rect(X + 1, Y + 1, W - 2, hh - 2, on ? '#4d3f60' : '#241d2e'); U.text(o.txt, X + W / 2, Y + 7, on ? C.gold2 : C.ink2, { align: 'center' }); }
+          else { const b = on ? 2 : 1; U.rect(X + b, Y + b, W - b * 2, hh - b * 2, o.none ? '#241d2e' : o.c); if (o.none) for (let j = 0; j < 9; j++) { U.rect(X + (W >> 1) - 4 + j, Y + (hh >> 1) - 4 + j, 1, 1, '#a59bb0'); U.rect(X + (W >> 1) + 4 - j, Y + (hh >> 1) - 4 + j, 1, 1, '#a59bb0'); } if (o.dot) U.rect(X + (W >> 1) - 2, Y + (hh >> 1) - 2, 4, 4, '#1a1423'); }
+        })) { ed.look = Lk().set(ed.look, fd.k, o.v); ed.touched = true; }
+      });
+      yy += Math.ceil(ch.length / cols) * H + 6;
+    }
+    return yy;
+  });
+}
 // ---------------------------------------------------------------- editor reaberto pelo menu (só aparência e apelido)
 const SK = { mouse: 'free', overlay: true };
 G.SC.skin = SK;
 SK.enter = function () { const h = G.st.hero; t = 0; edOpen(G.S.Char.semApelido(h) ? '' : h.name, h.look, h.cls, h.g); };
 SK.exit = function () { G.TextField.close(); };
 SK.update = function (dt) { t += dt; if (G.Input.p('Escape')) { G.A.sfx('cancel'); G.scene.pop(); } };
+function usaVisual() { const h = G.st.hero; h.look = Lk().clean(ed.look); h.name = edNome(); h.g = ed.g; G.A.sfx('confirm'); G.emit('heroLook'); G.S.Save.auto(true); G.scene.pop(); }
+SK.janela = SK.cobre = true;
 SK.draw = function () {
   const U = G.UI;
+  if (U.toque) {
+    const pe = U.H > U.W; U.rect(0, 0, U.W, U.H, U.C.panel);
+    const q = G.Kit.cabeca('Aparência', { acao: pe ? null : { n: 'Usar' } });
+    if (q.volta) { G.A.sfx('cancel'); G.scene.pop(); return; }
+    editorCel(q.x, q.y, q.w, q.h - (pe ? 34 : 0));
+    if (q.acao || (pe && U.btn(q.x, U.H - 35, q.w, 30, 'Usar esta aparência', { icon: 'star', sel: true }))) usaVisual();
+    return;
+  }
   U.rect(0, 0, U.W, U.H, '#120d1a');
   U.text('Aparência', U.W / 2, 8, U.C.gold, { s: 2, align: 'center' });
   const w = Math.min(U.W - 16, 620), x = Math.round(U.W / 2 - w / 2);
   editor(x, 32, w, U.H - 74);
-  if (U.btn(x + w - 150, U.H - 34, 150, 24, 'Usar esta aparência', { icon: 'star', left: 1 })) {
-    const h = G.st.hero;
-    h.look = Lk().clean(ed.look); h.name = edNome(); h.g = ed.g;
-    G.A.sfx('confirm'); G.emit('heroLook'); G.S.Save.auto(true); G.scene.pop();
-    return;
-  }
+  if (U.btn(x + w - 150, U.H - 34, 150, 24, 'Usar esta aparência', { icon: 'star', left: 1 })) { usaVisual(); return; }
   if (U.btn(x, U.H - 34, 90, 24, 'Cancelar')) G.scene.pop();
 };
 // ---------------------------------------------------------------- criação
@@ -196,6 +261,69 @@ function classInfo(x, y, w) {
   G.D.ATTRS.forEach((a, i) => U.text(G.D.ATTR[a].s + ' ' + C.base[a], x + 12 + i * st, yy, C.base[a] >= 14 ? U.C.gold2 : U.C.ink2));
   return yy + 12;
 }
+// ---------------------------------------------------------------- criação no celular
+function classeCel(x, y0, w) {
+  const U = G.UI, K = G.Kit, C = U.C, D = G.D.CLASSES[cls], R = G.D.RES[D.res]; let yy = y0 + 6;
+  U.img(G.R.Chars.sheet(G.LOOKS[cls]), 16 * (Math.floor(t * 4) % 3), 0, 16, 24, x + 7, yy, 2);
+  U.text(D.n, x + 46, yy + 1, C.gold2, { s: 2 });
+  yy += Math.max(50, 24 + U.wrap(R.n + ' · vida d' + D.hd + (D.cast ? ' · magia: ' + G.D.ATTR[D.cast].n : ' · sem magia'), x + 46, yy + 24, w - 54, C.ink2));
+  yy += U.wrap(D.d, x + 7, yy, w - 18, C.ink) + 3;
+  yy += U.wrap(D.style, x + 7, yy, w - 18, C.ink2) + 5;
+  for (const p of D.pros) yy += U.wrap('+ ' + p, x + 7, yy, w - 18, C.good);
+  for (const p of D.cons) yy += U.wrap('− ' + p, x + 7, yy, w - 18, '#e07a80');
+  yy = K.secao('Atributos iniciais', x + 3, yy + 5, w - 9);
+  const q = (w - 18) / 3; G.D.ATTRS.forEach((a, i) => { const X = x + 7 + (i % 3) * q, Y = yy + Math.floor(i / 3) * 12; U.text(G.D.ATTR[a].s, X, Y, C.mute); U.text(String(D.base[a]), X + 24, Y, D.base[a] >= 14 ? C.gold2 : C.ink); }); yy += 27;
+  yy = K.secao('Árvore de habilidades', x + 3, yy + 2, w - 9);
+  G.D.TREES[cls].forEach((p) => { if (K.linha(x + 4, yy, w - 11, 25, { n: p.n, c: p.c, dir: 'ver' })) G.folha({ t: p.n, c: p.c, ic: 'tree', linhas: [].concat(...p.nodes.map((nd) => [{ t: G.D.SK[nd.id].n + ' (camada ' + nd.tier + ')', c: C.gold2 }, { t: G.D.skDesc(G.D.SK[nd.id], 1), c: C.ink2 }])) }); yy += 27; });
+  yy = K.secao('Habilidades iniciais', x + 3, yy + 3, w - 9);
+  for (const id of D.learn[1] || []) { const sk = G.D.SK[id], ic = G.Icons.has(sk.ic) ? sk.ic : 'star'; if (K.linha(x + 4, yy, w - 11, 25, { ic, n: sk.n, dir: 'ver' })) G.folha({ t: sk.n, ic, linhas: G.D.skDesc(sk, 1) }); yy += 27; }
+  return yy + 3;
+}
+function atributosCel(x, y0, w) {
+  const U = G.UI, K = G.Kit, C = U.C, D = G.D.CLASSES[cls], A = attrsNow(), left = FREE - spent(), duas = w >= 330, cw = duas ? Math.floor(w * 0.56) : w; let yy = y0 + 5;
+  yy += U.wrap('Distribua ' + FREE + ' pontos extras (até ' + CAP + ' em cada). Depois, cada nível dá +' + G.D.ATTR_PER_LVL + ' pontos.', x + 6, yy, w - 14, C.ink2) + 2;
+  yy = K.secao('Pontos restantes', x + 3, yy, cw - 8, { dir: String(left), dirc: left ? C.gold2 : C.good }); const topo = yy;
+  for (const a of G.D.ATTRS) {
+    const v = A[a], m = mod(v), add = extra[a] | 0, X = x + cw - 7, tag = [D.cast === a ? 'magia' : '', D.saves.includes(a) ? 'resistência' : ''].filter(Boolean).join(', ');
+    if (U.click(x, yy, cw - 124, 27)) G.folha({ t: G.D.ATTR[a].n, linhas: G.D.ATTR[a].d });
+    U.text(U.fit(G.D.ATTR[a].n, cw - 130), x + 6, yy + (tag ? 3 : 9), C.ink); if (tag) U.text(U.fit(tag, cw - 130), x + 6, yy + 14, D.cast === a ? C.blue : C.mute);
+    if (K.sinal(X - 116, yy, 33, 26, false, { dis: !add })) extra[a] = add - 1;
+    U.text(String(v), X - 71, yy + 9, add ? C.gold2 : C.ink, { align: 'center' });
+    if (K.sinal(X - 59, yy, 33, 26, true, { dis: !left || v >= CAP })) { extra[a] = add + 1; G.Cel.vibra(8); }
+    U.text(signed(m), X, yy + 9, m >= 0 ? C.good : C.bad, { align: 'right' });
+    yy += 28;
+  }
+  const s = G.S.Char.stats(previewChar()), rows = [['Vida', s.maxHp], ['Classe de Armadura', s.ca], ['Velocidade', s.vel], ['Ataque', signed(s.w.atk)], ['Dano', s.w.dice + (s.w.dmg ? signed(s.w.dmg) : '')], [G.D.RES[s.resId].n, s.maxRes]].concat(s.cast ? [['CD de magia', s.dc]] : []);
+  const px = duas ? x + cw : x, pw = duas ? w - cw : w; let ry = K.secao('Prévia', px + 3, duas ? topo - 18 : yy + 3, pw - 9);
+  for (const [k, v] of rows) { U.text(k, px + 6, ry, C.ink2); U.text(String(v), px + pw - 9, ry, C.ink, { align: 'right' }); ry += 13; }
+  yy = Math.max(yy, ry) + 4;
+  const dica = D.cast ? 'o seu atributo de magia (' + G.D.ATTR[D.cast].n + ')' : 'o atributo do seu ataque (' + (D.martial === 'des' || cls === 'ladino' || cls === 'monge' || cls === 'patrulheiro' ? 'Destreza' : 'Força') + ')';
+  return yy + U.wrap('Dica: ' + dica + ' e a Constituição são sempre boas escolhas.', x + 6, yy, w - 16, C.mute) + 4;
+}
+function criaCel() {
+  const U = G.UI, K = G.Kit, C = U.C, pe = U.H > U.W, T = { class: ['Escolha sua classe', 'Escolher ' + G.D.CLASSES[cls].n, 1], look: ['Apelido e aparência', pe ? 'Próximo: atributos' : 'Próximo', 2], attrs: ['Atributos', pe ? (para != null ? 'Entrar no mundo online' : 'Começar a aventura') : 'Começar', 3] }[step];
+  const falta = step === 'attrs' && spent() < FREE, q = K.cabeca((para != null && pe ? 'Online · ' : '') + T[0], { dir: T[2] + ' de 3', acao: pe || step === 'class' ? null : { n: T[1], dis: falta } });
+  if (q.volta) { G.A.sfx('cancel'); back(); return; }
+  let { x, y, w, h } = q, vai = q.acao; if (pe) h -= 34;
+  if (step === 'class') {
+    const cols = pe ? 4 : 3, lin = 12 / cols, gw = pe ? w : Math.min(216, Math.floor(w * 0.42)), cw = (gw + 2) / cols, ch = pe ? 38 : Math.min(46, Math.floor((h + 3) / lin) - 2);
+    G.D.CLASS_ORDER.forEach((k, i) => {
+      const X = Math.round(x + (i % cols) * cw), Y = y + Math.floor(i / cols) * (ch + 2), W = Math.round(cw) - 2;
+      if (U.btn(X, Y, W, ch, '', { sel: k === cls })) { cls = k; extra = {}; U.resetScroll('classe'); }
+      U.img(G.R.Chars.sheet(G.LOOKS[k]), k === cls ? 16 * (Math.floor(t * 4) % 3) : 0, 0, 16, 24, X + (W >> 1) - 8, Y + Math.max(1, ((ch - 36) >> 1) + 1), 1);
+      U.text(G.D.CLASSES[k].n, X + W / 2, Y + ch - 11, k === cls ? C.gold2 : C.ink, { align: 'center' });
+    });
+    const px = pe ? x : x + gw + 4, py = pe ? y + lin * (ch + 2) + 1 : y, pw = pe ? w : w - gw - 4, ph = pe ? h - lin * (ch + 2) - 1 : h - 33;
+    U.panel(px, py, pw, ph, 'inset'); K.rola('classe', px + 1, py + 1, pw - 2, ph - 2, (y0) => classeCel(px, y0, pw));
+    if (!pe) vai = U.btn(px, U.H - 35, pw, 30, T[1], { sel: true });
+  } else if (step === 'look') editorCel(x, y, w, h);
+  else { U.panel(x, y, w, h, 'inset'); K.rola('attrs', x + 1, y + 1, w - 2, h - 2, (y0) => atributosCel(x, y0, w)); }
+  if (pe) vai = U.btn(x, U.H - 35, w, 30, falta ? 'Distribua os ' + (FREE - spent()) + ' pontos' : T[1], { sel: !falta, dis: falta, icon: step === 'attrs' ? 'star' : null });
+  if (!vai) return;
+  if (step === 'class') avanca(); else if (step === 'look') { step = 'attrs'; U.resetScroll('attrs'); G.A.sfx('confirm'); } else finish();
+}
+// troca de classe: a aparência acompanha, a não ser que a pessoa já tenha mexido nela
+function avanca() { if (!ed.touched) ed.look = Lk().clean(G.LOOKS[cls]); ed.cls = cls; step = 'look'; G.A.sfx('confirm'); }
 function finish() {
   const o = { name: Lk().nick(ed.name), look: Lk().clean(ed.look), g: ed.g };
   G.A.sfx('confirm');
@@ -207,6 +335,7 @@ CR.draw = function () {
   const U = G.UI;
   U.rect(0, 0, U.W, U.H, '#120d1a');
   for (let i = 0; i < 40; i++) { const a = (Math.sin(t + i * 1.7) + 1) / 2; U.alpha(a * 0.5, () => U.rect((i * 97) % U.W, (i * 53) % U.H, 1, 1, '#feae34')); }
+  if (U.toque) { criaCel(); return; }
   const passo = { class: 1, look: 2, attrs: 3 }[step];
   U.text((para != null ? 'Personagem online · ' : '') + 'passo ' + passo + ' de 3', U.W - 10, U.H - 48, U.C.mute, { align: 'right' });
   if (step === 'class') {
@@ -225,11 +354,7 @@ CR.draw = function () {
     });
     const px = gx + gw + 8, pw = U.W - px - 10;
     classPanel(px, 46, pw, U.H - 96);
-    if (U.btn(U.W - 170, U.H - 34, 160, 24, 'Escolher ' + G.D.CLASSES[cls].n, { icon: 'up', left: 1 })) {
-      // troca de classe: a aparência acompanha, a não ser que a pessoa já tenha mexido nela
-      if (!ed.touched) ed.look = Lk().clean(G.LOOKS[cls]);
-      ed.cls = cls; step = 'look'; G.A.sfx('confirm');
-    }
+    if (U.btn(U.W - 170, U.H - 34, 160, 24, 'Escolher ' + G.D.CLASSES[cls].n, { icon: 'up', left: 1 })) avanca();
     if (U.btn(10, U.H - 34, 90, 24, 'Voltar')) back();
   } else if (step === 'look') {
     U.text('Apelido e aparência', U.W / 2, 8, U.C.gold, { s: 2, align: 'center' });

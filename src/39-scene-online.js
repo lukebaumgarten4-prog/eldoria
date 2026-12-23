@@ -112,8 +112,61 @@ function mundo(x, y, w, h) {
   if (l.length > cabe) u.text('e mais ' + (l.length - cabe + 1), x + 28, yy + 6, u.C.mute);
   u.hr(x + 8, fim, w - 16); u.wrap(nota, x + 8, fim + 6, w - 16, u.C.mute);
 }
+// ------------------------------------------------------------ celular
+// uma lista só: conexão, os três personagens e quem está jogando. Deitado, os personagens ficam à esquerda
+function saguaoCel() {
+  const u = G.UI, K = G.Kit, C = u.C, pe = u.H > u.W, s = G.S.Net.situacao(), l = G.S.Mundo.lista();
+  u.rect(0, 0, u.W, u.H, C.panel);
+  const q = K.cabeca('Mundo online'); if (q.volta) { volta(); return; }
+  if (s.ok || Math.floor(t * 2) % 2) u.rect(u.W - 13, 10, 6, 6, s.c);
+  let { x, y, w, h } = q;
+  if (aviso) { const a = u.wrapH(aviso, w - 12) + 10; u.rect(x, y, w, a, '#e43b44'); u.rect(x + 1, y + 1, w - 2, a - 2, '#2a1420'); u.wrap(aviso, x + 6, y + 6, w - 12, C.ink); if (u.click(x, y, w, a)) aviso = ''; y += a + 4; h -= a + 4; }
+  const gente = (X, y0, W) => {
+    let yy = K.secao(l.length ? (l.length === 1 ? 'Uma pessoa jogando' : l.length + ' pessoas jogando') : 'Ninguém jogando agora', X, y0, W, { dir: s.t, dirc: s.ok ? C.good : s.c });
+    if (s.d) yy += u.wrap(s.d, X + 4, yy, W - 10, C.mute) + 4;
+    if (!l.length) yy += u.wrap('Quem abrir o jogo e escolher "Jogar online" chega neste mesmo mundo. Dá para jogar sozinho também.', X + 4, yy, W - 10, C.ink2) + 4;
+    for (const g of l.slice(0, 12)) { u.img(G.R.Chars.one(g.look), 0, 0, 16, 24, X + 5, yy, 1); u.text(u.fit(g.n + ' · nv ' + g.l, W - 34), X + 26, yy + 3, C.ink); u.text(u.fit(G.S.Mundo.lugar(g.m), W - 34), X + 26, yy + 13, C.mute); yy += 27; }
+    if (l.length > 12) { u.text('e mais ' + (l.length - 12), X + 26, yy, C.mute); yy += 14; }
+    return yy + 2 + u.wrap('Seu apelido, sua aparência e o que você escreve aparecem para todos no mundo. Não compartilhe dados pessoais.', X + 4, yy + 2, W - 10, C.mute) + 4;
+  };
+  const cartoes = (X, y0, W) => {
+    let yy = y0;
+    for (const sl of slots) {
+      const d = sl.data, m = d && d.meta, uso = d && G.On.ocupado(sl.slot), ht = 50, toca = u.click(X, yy, W, ht), a = u.hover(X, yy, W, ht) && u.mdown;
+      u.rect(X, yy, W, ht, m ? '#8f6c3a' : '#3a2f48'); u.rect(X + 1, yy + 1, W - 2, ht - 2, a ? C.btnH : m ? '#2b2238' : '#1d1728'); u.rect(X + 5, yy + 5, 34, 40, '#15111d');
+      if (!m) { u.text('+', X + 22, yy + 17, C.gold, { s: 2, align: 'center' }); u.text('Novo personagem', X + 46, yy + 14, C.gold); u.text(u.fit('Só para o mundo online', W - 52), X + 46, yy + 26, C.mute); if (toca) { G.A.sfx('click'); novo(sl.slot); } }
+      else {
+        const [n, c] = quem(m); u.clip(X + 5, yy + 5, 34, 40, () => u.img(G.R.Chars.one(rosto(m)), 0, 0, 16, 24, X + 6, yy + 5, 2));
+        u.text('nv ' + m.lvl, X + W - 6, yy + 6, C.blue, { align: 'right' }); u.text(u.fit(n, W - 58 - u.tw('nv ' + m.lvl)), X + 45, yy + 6, C.gold2); u.text(u.fit(c || 'Sem apelido', W - 52), X + 45, yy + 18, C.ink2);
+        u.text(u.fit(uso ? 'Aberto em outra aba' : m.place + (m.fenda > 1 ? ' · Fenda ' + m.fenda : ''), W - 52), X + 45, yy + 31, uso ? C.bad : C.mute);
+        if (toca) { G.A.sfx('click'); abrePers(sl.slot, m, uso); }
+      }
+      yy += ht + 4;
+    }
+    return yy;
+  };
+  if (pe) K.rola('saguao', x, y, w, h, (y0) => { const yy = cartoes(x, y0, w - 4); if (G.On.temPartilha()) { convida(x, yy + 1, w - 4); return gente(x, yy + 34, w - 4); } return gente(x, yy + 3, w - 4); });
+  else { const lw = Math.floor(w * 0.54); K.rola('saguao', x, y, lw, h, (y0) => cartoes(x, y0, lw - 4)); K.rola('saguao2', x + lw + 4, y, w - lw - 4, h, (y0) => { const X = x + lw + 5, W = w - lw - 9; if (G.On.temPartilha()) { convida(X, y0 + 1, W); return gente(X, y0 + 34, W); } return gente(X, y0, W); }); }
+}
+function convida(x, y, w) { if (!G.Kit.aberta()) G.On.botaoPartilha(x, y, w, 28); }
+function novo(slot) {
+  const ac = [{ n: 'Criar do zero', ic: 'star', forte: true, fn: () => some(() => G.scene.replace(G.SC.create, { online: slot })) }];
+  if (historia.length) ac.push({ n: 'Usar herói da história', ic: 'book', fn: () => G.folha({ t: 'Qual herói?', ic: 'book', linhas: 'Depois de entrar, os dois ficam separados: o que acontece com um não muda o outro.', acoes: historia.map((f) => { const m = f.data.meta, [n] = quem(m); return { n: n + ', nível ' + m.lvl + (f.slot === 'auto' ? ' (automático)' : ' (espaço ' + f.slot + ')'), fn: () => copia(slot, f) }; }) }) });
+  G.folha({ t: 'Novo personagem', ic: 'star', linhas: 'Níveis, itens e habilidades do mundo online são separados dos da história.' + (historia.length ? ' Você pode começar com um herói que já tem.' : ''), acoes: ac });
+}
+function copia(slot, f) {
+  const m = f.data.meta, [n, c] = quem(m), vai = (modo) => some(() => { if (!Ol().fromStory(slot, f.slot, modo)) { aviso = 'Não consegui ler esse salvamento.'; return; } entra(slot); });
+  G.folha({ t: n + ', nível ' + m.lvl, look: rosto(m), sub: c || 'Herói da história', linhas: [{ t: 'Do nível 1: leva apelido, classe e aparência. O resto se conquista no mundo online.' }, { t: 'Cópia: leva também nível, itens, habilidades e ouro. Itens de missão e companheiros ficam na história.' }],
+    acoes: [{ n: 'Começar do nível 1', fn: () => vai('zero') }, { n: 'Levar uma cópia (nível ' + m.lvl + ')', fn: () => vai('copia') }], fechar: 'Cancelar' });
+}
+function abrePers(slot, m, uso) {
+  const [n, c] = quem(m);
+  G.folha({ t: n + ', nível ' + m.lvl, look: rosto(m), sub: c || 'Sem apelido', linhas: [{ t: 'Está em ' + m.place + '.' }, { t: tempo(m.time) + ' jogadas · ' + fmtGold(m.gold || 0) + ' de ouro' + (m.fenda > 1 ? ' · Fenda: andar ' + m.fenda : ''), c: G.UI.C.ink2 }].concat(uso ? [{ t: 'Este personagem está aberto em outra aba.', c: G.UI.C.bad }] : []),
+    acoes: [{ n: 'Entrar no mundo', ic: 'up', forte: !uso, dis: uso, fn: () => some(() => entra(slot)) }, { n: 'Apagar personagem', dis: uso, col: '#4a1f2a', fn: () => G.folha({ t: 'Apagar ' + n + '?', ic: 'skull', linhas: 'O personagem some para sempre deste aparelho.', acoes: [{ n: 'Apagar para sempre', col: '#7a1f2a', fn: () => { Ol().erase(slot); le(); G.A.sfx('cancel'); } }], fechar: 'Manter' }) }] });
+}
 LO.draw = function () {
   const u = G.UI;
+  if (u.toque) { saguaoCel(); return; }
   u.rect(0, 0, u.W, u.H, '#120d1a');
   for (let i = 0; i < 46; i++) { const a = (Math.sin(t * 0.8 + i * 1.7) + 1) / 2; u.alpha(a * 0.6, () => u.rect((i * 97 + Math.floor(t * (2 + (i % 3)))) % u.W, (i * 53) % u.H, 1, 1, i % 4 ? '#8a4bd1' : '#5fd3c7')); }
   u.text('Mundo online', u.W / 2, 8, u.C.gold, { s: 2, align: 'center' });

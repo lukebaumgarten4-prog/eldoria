@@ -11,7 +11,7 @@ const TABS_O = TABS_H.map((t) => (t[0] === 'party' ? ['on', 'Online', 'party'] :
 let charView = null;
 let tab = 'char', selId = 'hero', invCat = 'arma', dtab = 'ativas', loreSel = null, partySel = 'hero', confirmQuit = false, sysView = 'main';
 const U = () => G.UI;
-MN.enter = function (arg) { tab = (arg && arg.tab) || tab || 'char'; if (!G.S.Party.get(selId)) selId = 'hero'; confirmQuit = false; sysView = 'main'; if (online() ? tab === 'party' : tab === 'on') tab = online() ? 'on' : 'char'; falaRol = 0; };
+MN.enter = function (arg) { tab = (arg && arg.tab) || tab || 'char'; const de = U().toque && G.SC.explore.menuDe(); if (de) selId = de; if (!G.S.Party.get(selId)) selId = 'hero'; confirmQuit = false; sysView = 'main'; if (online() ? tab === 'party' : tab === 'on') tab = online() ? 'on' : 'char'; falaRol = 0; };
 MN.exit = function () { G.TextField.close(); };
 MN.update = function () {
   const I = G.Input;
@@ -22,6 +22,7 @@ MN.update = function () {
   if (I.p('Escape') || I.p('KeyI') && tab === 'inv') { G.A.sfx('cancel'); G.scene.pop(); }
 };
 const sel = () => G.S.Party.get(selId) || G.st.hero;
+const conversa = (c) => { G.scene.pop(); G.SC.explore.runScript('talk_' + c.comp, { who: c.comp }); };
 // ------------------------------------------------------------ utilidades
 function memberList(x, y, w, h) { // com muita gente recrutada, a lista rola
   const u = U(), M = G.S.Party.members(), R = G.S.Party.reserve(), total = (M.length + R.length) * 28 - 2 + (R.length ? 12 : 0), bw = total > h ? w - 5 : w, off = u.scroll('lista', x, y, w, h, total);
@@ -39,6 +40,8 @@ function memberList(x, y, w, h) { // com muita gente recrutada, a lista rola
     });
   });
 }
+const temControles = () => G.settings.controle !== 'auto' || G.Cel.comToque(); // só em aparelhos com tela de toque
+G.linhasAjustes = () => (temControles() ? 7 : 6);
 G.drawSettings = function (x, y, w) {
   const u = U(), S = G.settings;
   let yy = y;
@@ -58,6 +61,11 @@ G.drawSettings = function (x, y, w) {
   const tog = (label, k, tip) => { u.text(label, x, yy + 4, u.C.ink); if (u.hover(x, yy, w, 16)) u.tip(tip); if (u.btn(x + w - 92, yy, 92, 16, S[k] ? 'Ligado' : 'Desligado', { sel: S[k] })) { S[k] = !S[k]; G.saveSettings(); } yy += 20; };
   tog('Travar o mouse na exploração', 'lockMouse', 'Durante a exploração o cursor fica escondido e travado (o navegador pede um clique). Ele é liberado nas batalhas e nos menus.');
   tog('Companheiros distribuem pontos', 'autoComp', 'Quando ligado, os companheiros gastam sozinhos os pontos de atributo e de habilidade ao subir de nível. O herói é sempre você quem decide.');
+  if (temControles()) {
+    const N = { auto: 'Automático', toque: 'Toque', teclas: 'Teclado' }, l = Object.keys(N);
+    u.text('Controles', x, yy + 4, u.C.ink); if (u.hover(x, yy, w, 16)) u.tip('Automático: a tela de celular aparece quando você usa o dedo. Toque e Teclado escolhem sempre a mesma.');
+    if (u.btn(x + w - 92, yy, 92, 16, N[S.controle] || N.auto)) { S.controle = l[(l.indexOf(S.controle) + 1) % 3]; G.saveSettings(); G.Cel.decide(); } yy += 20;
+  }
   return yy - y;
 };
 // ------------------------------------------------------------ PERSONAGEM
@@ -259,7 +267,7 @@ function fichaComp(c, x, y, w, h) {
   u.text(u.fit(D.n + ' — ' + (D.title || G.D.CLASSES[D.cls].n), w - 40 - (largo ? 88 : 0)), x + 40, y + 4, u.C.gold2);
   u.text('Afinidade: ' + (c.aff | 0), x + 40, y + 16, (c.aff | 0) >= 0 ? u.C.good : u.C.bad);
   if (n) u.wrap(bio, x, y + 38, w, u.C.ink2, { maxLines: n });
-  if (u.btn(largo ? x + w - 82 : x, largo ? y + 6 : y + h - 17, 82, 16, 'Conversar', { icon: 'quest', left: 1, tip: 'Conversar com ' + D.n })) { G.scene.pop(); G.SC.explore.runScript('talk_' + c.comp, { who: c.comp }); }
+  if (u.btn(largo ? x + w - 82 : x, largo ? y + 6 : y + h - 17, 82, 16, 'Conversar', { icon: 'quest', left: 1, tip: 'Conversar com ' + D.n })) conversa(c);
 }
 // ------------------------------------------------------------ ONLINE: quem está no mundo, meu grupo e a conversa
 let falaRol = 0;
@@ -329,16 +337,17 @@ function miniatura(m) {
   if (m.visto) { x.fillStyle = '#0f0b14'; for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (!m.visto[j * m.w + i]) x.fillRect(i * q, j * q, q, q); }
   return (mini = { m, n: m.vistoN | 0, c, q });
 }
-function drawMapaOnline(x, y, w, h) {
-  const u = U(), m = G.SC.explore.mapa(), P = G.SC.explore.player(), Mu = G.S.Mundo, D = G.S.Dungeon, st = G.st;
-  const lw = 184, mw = w - lw - 6, MN2 = miniatura(m), cw = MN2.c.width, ch = MN2.c.height;
+// planta do lugar em que estou. Devolve o que há marcado nela: [x, y, nome]
+function planta(x, y, mw, h) {
+  const u = U(), m = G.SC.explore.mapa(), P = G.SC.explore.player(), Mu = G.S.Mundo, D = G.S.Dungeon, marcas = [];
+  const MN2 = miniatura(m), cw = MN2.c.width, ch = MN2.c.height;
   u.panel(x, y, mw, h, 'inset');
   const sc = Math.max(1, Math.floor(Math.min((mw - 8) / cw, (h - 22) / ch) * u.k)) / u.k, q = MN2.q * sc;
   const ox = Math.round(x + (mw - cw * sc) / 2), oy = Math.round(y + 17 + (h - 19 - ch * sc) / 2);
-  u.text(m.name, x + 8, y + 5, u.C.gold); u.text(m.spec.region || '', x + mw - 8, y + 5, u.C.mute, { align: 'right' });
+  u.text(m.name, x + 8, y + 5, u.C.gold); if (!u.toque || u.tw(m.name) + u.tw(m.spec.region || '') < mw - 24) u.text(m.spec.region || '', x + mw - 8, y + 5, u.C.mute, { align: 'right' });
   u.img(MN2.c, 0, 0, cw, ch, ox, oy, sc);
   const viu = (a, b) => !m.visto || !!m.visto[b * m.w + a];
-  const ponto = (a, b, c, t, r) => { const px = Math.round(ox + (a + 0.5) * q), py = Math.round(oy + (b + 0.5) * q); r = r || 2; u.rect(px - r - 1, py - r - 1, r * 2 + 3, r * 2 + 3, '#0f0b14'); u.rect(px - r, py - r, r * 2 + 1, r * 2 + 1, c); if (t && u.hover(px - r - 2, py - r - 2, r * 2 + 5, r * 2 + 5)) u.tip(t); };
+  const ponto = (a, b, c, t, r) => { const px = Math.round(ox + (a + 0.5) * q), py = Math.round(oy + (b + 0.5) * q); r = r || 2; u.rect(px - r - 1, py - r - 1, r * 2 + 3, r * 2 + 3, '#0f0b14'); u.rect(px - r, py - r, r * 2 + 1, r * 2 + 1, c); if (t) marcas.push([px, py, t, c]); if (t && u.hover(px - r - 2, py - r - 2, r * 2 + 5, r * 2 + 5)) u.tip(t); };
   for (const e of G.SC.explore.ents()) {
     if (!viu(e.x, e.y)) continue;
     if (e.t === 'warp') { const T = G.D.MAPS[e.s.to], d = D.le(e.s.to); ponto(e.x + (e.w - 1) / 2, e.y + (e.h - 1) / 2, '#feae34', T ? T.name : d ? Mu.lugar(e.s.to) : 'Passagem'); }
@@ -347,20 +356,30 @@ function drawMapaOnline(x, y, w, h) {
   }
   for (const o of Mu.outros.values()) { const g = Mu.gente.get(o.pid); if (g) ponto(o.x, o.y, Mu.doGrupo(o.pid) ? G.On.COR.grupo : '#f4ecd8', g.n + ' (nível ' + g.l + ')'); }
   if (Math.floor(G.time * 2.5) % 3) ponto(P.x, P.y, '#fee761', 'Você');
-  // lugares do mundo e quantas pessoas há em cada um
-  const lx = x + mw + 6;
-  u.panel(lx, y, lw, h, 'inset');
-  u.text('Lugares', lx + 8, y + 6, u.C.gold); u.text('pessoas', lx + lw - 8, y + 6, u.C.mute, { align: 'right' });
-  const gente = [...Mu.gente.values()], M2 = G.D.MASMORRAS;
+  return marcas;
+}
+// lugares do mundo, a faixa de nível e quantas pessoas há em cada um
+function lugares() {
+  const m = G.SC.explore.mapa(), D = G.S.Dungeon, st = G.st, gente = [...G.S.Mundo.gente.values()], M2 = G.D.MASMORRAS;
   const L = [['on_bastiao'], ['on_campos'], [null, 'm1'], ['on_bosque'], [null, 'm2'], ['on_serra'], [null, 'm3'], ['on_vazio'], [null, 'm4'], [null, 'fx']];
-  let yy = y + 20;
-  for (const [id, tema] of L) {
+  return L.map(([id, tema]) => {
     const T = tema ? M2[tema] : G.D.MAPS[id], aqui = tema ? (D.le(m.id) || {}).tema === tema : m.id === id;
     const n = gente.filter((g) => (tema ? (D.le(g.m) || {}).tema === tema : g.m === id)).length + (aqui ? 1 : 0);
     const visto = tema ? Object.keys(st.on.chefes).some((k) => k.startsWith(tema)) || aqui : !!st.world.visited[id];
     const nv = tema === 'fx' ? 'andar ' + (st.on.melhor | 0) : tema ? 'nv ' + T.lvl[0] + '–' + T.nvChefe : T.lvl ? 'nv ' + T.lvl[0] + '–' + T.lvl[1] : '';
-    u.text(u.fit(tema ? T.n : T.name, lw - 84), lx + (tema && tema !== 'fx' ? 14 : 8), yy, aqui ? u.C.gold2 : visto ? u.C.ink : u.C.mute);
-    u.text(nv, lx + lw - 24, yy, u.C.mute, { align: 'right' }); if (n) u.text(String(n), lx + lw - 8, yy, u.C.good, { align: 'right' });
+    return { n: tema ? T.n : T.name, nv, qtd: n, aqui, visto, dentro: tema && tema !== 'fx' };
+  });
+}
+function drawMapaOnline(x, y, w, h) {
+  const u = U(), lw = 184, mw = w - lw - 6;
+  planta(x, y, mw, h);
+  const lx = x + mw + 6;
+  u.panel(lx, y, lw, h, 'inset');
+  u.text('Lugares', lx + 8, y + 6, u.C.gold); u.text('pessoas', lx + lw - 8, y + 6, u.C.mute, { align: 'right' });
+  let yy = y + 20;
+  for (const q of lugares()) {
+    u.text(u.fit(q.n, lw - 84), lx + (q.dentro ? 14 : 8), yy, q.aqui ? u.C.gold2 : q.visto ? u.C.ink : u.C.mute);
+    u.text(q.nv, lx + lw - 24, yy, u.C.mute, { align: 'right' }); if (q.qtd) u.text(String(q.qtd), lx + lw - 8, yy, u.C.good, { align: 'right' });
     yy += 13;
   }
   u.wrap('A Pedra de Viagem, no Bastião, leva às regiões que você já visitou.', lx + 8, yy + 6, lw - 16, u.C.mute, { maxLines: Math.max(0, Math.floor((y + h - yy - 10) / 11)) });
@@ -368,6 +387,11 @@ function drawMapaOnline(x, y, w, h) {
 // ------------------------------------------------------------ INVENTÁRIO
 const CATS = [['arma', 'Armas', 'sword', 'Armas'], ['armadura', 'Armaduras', 'armor', 'Armad.'], ['acess', 'Acessórios', 'ring', 'Acess.'], ['cons', 'Consumíveis', 'potion', 'Consum.'], ['mat', 'Materiais', 'ore', 'Mater.'], ['quest', 'Missão', 'key', 'Missão']];
 function catOf(b) { if (b.slot === 'arma') return 'arma'; if (['armadura', 'escudo', 'capacete', 'botas'].includes(b.slot)) return 'armadura'; if (b.slot === 'acess') return 'acess'; if (b.slot === 'cons') return 'cons'; if (b.slot === 'mat') return 'mat'; return 'quest'; }
+const naCat = (k) => G.st.inv.filter((e) => catOf(G.S.Items.base(e)) === k).sort((a, b) => (G.D.RARITY[b.rar || 'comum'].ix - G.D.RARITY[a.rar || 'comum'].ix) || ((b.lvl | 0) - (a.lvl | 0)) || (G.S.Items.name(a) < G.S.Items.name(b) ? -1 : 1));
+// o que um item permite: vestir, usar agora ou nada
+function serve(it) { const b = G.S.Items.base(it); return !b.stack && b.slot !== 'quest' && b.slot !== 'tool' ? 'veste' : b.slot === 'cons' && b.use && !b.battleOnly ? 'usa' : null; }
+function veste(it, c) { const why = G.S.Char.canEquip(c, it); if (why) { G.notify(why, '#e43b44'); G.A.sfx('error'); return; } G.S.Inv.removeItem(it); const out = G.S.Char.equip(c, it); for (const o of out) G.st.inv.push(o); G.A.sfx('item'); }
+function usa(it, c) { const b = G.S.Items.base(it), m = G.S.Inv.useField(it.id, c); if (m) { G.notify(m, '#63c74d', b.ic); G.A.sfx('heal'); if (b.use.recall) G.scene.pop(); } else { G.notify('Não faz efeito agora.', '#8b8398'); G.A.sfx('error'); } }
 function drawInv(x, y, w, h) {
   const u = U(), c = sel();
   const cw = Math.floor((w - 4) / CATS.length), qt = {}; for (const e of G.st.inv) { const k = catOf(G.S.Items.base(e)); qt[k] = (qt[k] | 0) + 1; }
@@ -381,8 +405,7 @@ function drawInv(x, y, w, h) {
     if (so) { icon = ic; lab = String(cnt); }
     if (u.btn(x + i * cw, y, cw - 2, 16, lab, { sel: invCat === k, icon, left: 0, tip: n })) { invCat = k; u.resetScroll('inv'); }
   });
-  const items = G.st.inv.filter((e) => catOf(G.S.Items.base(e)) === invCat);
-  items.sort((a, b) => (G.D.RARITY[b.rar || 'comum'].ix - G.D.RARITY[a.rar || 'comum'].ix) || ((b.lvl | 0) - (a.lvl | 0)) || (G.S.Items.name(a) < G.S.Items.name(b) ? -1 : 1));
+  const items = naCat(invCat);
   const ly = y + 20, lh = h - 24, rh = 18;
   u.panel(x, ly, w, lh, 'inset');
   const off = u.scroll('inv', x + 2, ly + 2, w - 4, lh - 4, items.length * rh + 4);
@@ -392,16 +415,14 @@ function drawInv(x, y, w, h) {
       const yy = ly + 4 + i * rh - off;
       if (yy < ly - rh || yy > ly + lh) return;
       const b = G.S.Items.base(it);
-      const eqable = !b.stack && b.slot !== 'quest' && b.slot !== 'tool';
+      const eqable = serve(it) === 'veste', usable = serve(it) === 'usa';
       const why = eqable ? G.S.Char.canEquip(c, it) : null;
-      const usable = b.slot === 'cons' && b.use && !b.battleOnly;
       let sub = b.stack ? '×' + it.n : 'Nv ' + G.S.Items.lvlReq(it);
       const tip = G.S.Items.tipLines(it, eqable ? c : null).slice();
       if (eqable) { const slot = G.S.Char.slotFor(it, c); const cur = c.eq[slot]; tip.push({ sep: 1 }, { t: cur ? 'Equipado agora: ' + G.S.Items.name(cur) : 'Espaço vazio', c: '#8b8398' }, { t: why ? why : 'Clique para equipar em ' + c.name, c: why ? '#e43b44' : '#63c74d' }); }
       if (usable) tip.push({ t: 'Clique para usar em ' + c.name, c: '#63c74d' });
       if (u.btn(x + 4, yy, w - 14, rh - 2, G.S.Items.name(it), { icon: G.Icons.has(b.ic) ? b.ic : 'quest', left: 1, tc: b.stack ? '#f4ecd8' : G.S.Items.color(it), sub, subc: why ? '#e43b44' : '#c9b896', tip })) {
-        if (eqable) { if (why) { G.notify(why, '#e43b44'); G.A.sfx('error'); } else { G.S.Inv.removeItem(it); const out = G.S.Char.equip(c, it); for (const o of out) G.st.inv.push(o); G.A.sfx('item'); } }
-        else if (usable) { const m = G.S.Inv.useField(it.id, c); if (m) { G.notify(m, '#63c74d', b.ic); G.A.sfx('heal'); if (b.use.recall) G.scene.pop(); } else { G.notify('Não faz efeito agora.', '#8b8398'); G.A.sfx('error'); } }
+        if (eqable) veste(it, c); else if (usable) usa(it, c);
       }
     });
   });
@@ -415,11 +436,13 @@ const REG = [
   { id: 'Terras Corrompidas', n: 'Terras Corrompidas', x: 0.5, y: 0.17, c: '#d68ee8' },
 ];
 G.D.REGIONS = REG;
-function drawMap(x, y, w, h) {
+const visitados = () => Object.keys(G.st.world.visited).filter((id) => G.D.MAPS[id]);
+const podeViajar = () => { const cur = G.D.MAPS[G.st.world.map]; return cur && !cur.dark && !G.st.flags.semViagem; };
+function viaja(id) { const m = G.D.MAPS[id], sp = m.travel || m.start || [Math.floor(G.S.World.build(m).w / 2), Math.floor(G.S.World.build(m).h / 2)]; G.scene.pop(); G.SC.explore.warpTo(id, sp[0], sp[1], sp[2] || 0); }
+function pergaminho(x, y, mw, mh) {
   const u = U(), st = G.st;
-  const mw = Math.min(w - 150, Math.round(h * 1.35)), mh = h;
   u.panel(x, y, mw, mh, 'parch');
-  const visited = Object.keys(st.world.visited).filter((id) => G.D.MAPS[id]);
+  const visited = visitados();
   const curId = st.world.map, cur = G.D.MAPS[curId];
   const regOf = (id) => G.D.MAPS[id].region;
   const P = (r) => [x + Math.round(r.x * mw), y + Math.round(r.y * mh)];
@@ -431,31 +454,34 @@ function drawMap(x, y, w, h) {
     const known = visited.some((id) => regOf(id) === r.id);
     const rad = 16;
     u.alpha(known ? 0.9 : 0.35, () => { u.rect(px - rad, py - rad / 2, rad * 2, rad, G.R.shade(r.c, -0.25)); u.rect(px - rad + 3, py - rad / 2 - 3, rad * 2 - 6, rad + 6, G.R.shade(r.c, -0.25)); u.rect(px - rad + 2, py - rad / 2 + 2, rad * 2 - 4, rad - 4, r.c); });
-    u.text(known ? r.n : '???', px, py + rad / 2 + 6, '#3e2731', { align: 'center', sh: false });
+    const rot = known ? r.n : '???', meio = u.tw(rot) / 2 + 5;
+    u.text(rot, u.toque ? clamp(px, x + meio, x + mw - meio) : px, u.toque ? Math.min(py + rad / 2 + 6, y + mh - 13) : py + rad / 2 + 6, '#3e2731', { align: 'center', sh: false });
     if (cur && cur.region === r.id && Math.floor(G.time * 2) % 2 === 0) { u.rect(px - 3, py - 3, 7, 7, '#e43b44'); u.rect(px - 2, py - 2, 5, 5, '#fee761'); }
-    if (u.hover(px - rad, py - rad, rad * 2, rad * 2) && known) {
+    if (known && (u.toque ? u.click(px - rad - 4, py - rad, rad * 2 + 8, rad * 2 + 6) : u.hover(px - rad, py - rad, rad * 2, rad * 2))) {
       const L = [{ t: r.n, c: '#feae34' }];
       for (const id of visited.filter((i) => regOf(i) === r.id)) { const m = G.D.MAPS[id]; if (m.inside) continue; L.push({ t: (m.town ? '⌂ ' : m.dark ? '☠ ' : '· ') + m.name + (m.lvl ? '  (nível ' + m.lvl[0] + '–' + m.lvl[1] + ')' : ''), c: id === curId ? '#fee761' : m.town ? '#f4ecd8' : '#c9b896' }); }
-      u.tip(L);
+      if (u.toque) G.folha({ t: r.n, ic: 'map', linhas: L.slice(1) }); else u.tip(L);
     }
   }
-  u.text('Eldoria', x + 10, y + 8, '#3e2731', { s: 2, sh: false });
+  if (!u.toque) u.text('Eldoria', x + 10, y + 8, '#3e2731', { s: 2, sh: false });
+}
+function drawMap(x, y, w, h) {
+  const u = U(), st = G.st, curId = st.world.map, cur = G.D.MAPS[curId], visited = visitados();
+  const mw = Math.min(w - 150, Math.round(h * 1.35));
+  pergaminho(x, y, mw, h);
   // lista e viagem rápida
   const lx = x + mw + 6, lw = w - mw - 6;
   u.panel(lx, y, lw, h, 'inset');
   u.text('Você está em', lx + 8, y + 6, u.C.mute);
   u.wrap(cur ? cur.name : '?', lx + 8, y + 17, lw - 16, u.C.gold2);
   u.text('Viagem rápida', lx + 8, y + 44, u.C.gold);
-  const canTravel = cur && !cur.dark && !st.flags.semViagem;
+  const canTravel = podeViajar();
   let yy = y + 57;
   const towns = Object.keys(st.world.towns).filter((id) => G.D.MAPS[id]);
   if (!canTravel) { u.wrap('Não é possível viajar daqui (masmorras e locais perigosos).', lx + 8, yy, lw - 16, u.C.mute); yy += 26; }
   for (const id of towns) {
     const m = G.D.MAPS[id];
-    if (u.btn(lx + 6, yy, lw - 12, 16, m.name, { dis: !canTravel || id === curId, left: 1, icon: 'flag', tip: 'Viajar para ' + m.name })) {
-      const sp = m.travel || m.start || [Math.floor(G.S.World.build(m).w / 2), Math.floor(G.S.World.build(m).h / 2)];
-      G.scene.pop(); G.SC.explore.warpTo(id, sp[0], sp[1], sp[2] || 0);
-    }
+    if (u.btn(lx + 6, yy, lw - 12, 16, m.name, { dis: !canTravel || id === curId, left: 1, icon: 'flag', tip: 'Viajar para ' + m.name })) viaja(id);
     yy += 18;
   }
   yy += 6;
@@ -464,11 +490,12 @@ function drawMap(x, y, w, h) {
 // ------------------------------------------------------------ DIÁRIO
 function rewardTxt(d) { const r = d.rew || {}; const a = []; if (r.xp) a.push(r.xp + ' XP'); if (r.gold) a.push(r.gold + ' ouro'); if (r.items) a.push(r.items.map(([i, n]) => (G.D.ITEMS[i] ? G.D.ITEMS[i].n : i) + (n > 1 ? ' ×' + n : '')).join(', ')); if (r.loot) a.push('equipamento ' + (r.loot[1] ? G.D.RARITY[r.loot[1]].n.toLowerCase() : 'aleatório')); return a.join(' · '); }
 function drawDiary(x, y, w, h) {
-  const u = U(), st = G.st;
+  const u = U(), st = G.st, cel = u.toque; // no celular as linhas são mais altas e os detalhes abrem na folha
   const subs = [['ativas', 'Missões ativas'], ['feitas', 'Concluídas'], ['lore', 'Informações'], ['rep', 'Reputação']];
   const sw = Math.min(112, Math.floor((w + 2) / subs.length));
-  subs.forEach(([k, n], i) => { if (u.btn(x + i * sw, y, sw - 2, 16, n, { sel: dtab === k })) { dtab = k; u.resetScroll('diary'); } });
-  const ly = y + 20, lh = h - 22;
+  if (cel) { const q = G.Kit.faixas(x, y, w, 24, subs.map(([k, n]) => [k, u.cabe(w / 4 - 4, n, { ativas: 'Ativas', lore: 'Saberes' }[k] || n)]), dtab); if (q) { dtab = q; u.resetScroll('diary'); } }
+  else subs.forEach(([k, n], i) => { if (u.btn(x + i * sw, y, sw - 2, 16, n, { sel: dtab === k })) { dtab = k; u.resetScroll('diary'); } });
+  const ly = y + (cel ? 27 : 20), lh = h - (cel ? 27 : 22);
   u.panel(x, ly, w, lh, 'inset');
   const blocks = [];
   if (dtab === 'ativas') {
@@ -492,7 +519,7 @@ function drawDiary(x, y, w, h) {
     blocks.push({ head: 'Estatísticas' }, { txt: 'Tempo de jogo: ' + Math.floor(st.time / 3600) + 'h ' + Math.floor((st.time % 3600) / 60) + 'min · Batalhas: ' + S.battles + ' · Vitórias: ' + S.wins + ' · Inimigos derrotados: ' + S.kills + ' · Passos: ' + S.steps + ' · Quedas: ' + S.deaths });
   }
   const cw = w - 20;
-  const hOf = (b) => b.head ? 16 : b.q ? 26 + u.wrapH(b.d.d || '', cw) + u.wrapH('» ' + G.S.Quest.stageText(b.q), cw) + 12 : b.done ? 13 : b.lore ? 14 + (loreSel === b.lore ? u.wrapH((G.D.LORE[b.lore] || {}).t || '', cw) + 4 : 0) : b.rep ? 14 : u.wrapH(b.txt, cw) + 4;
+  const hOf = (b) => b.head ? 16 : b.q ? 26 + u.wrapH(b.d.d || '', cw) + u.wrapH('» ' + G.S.Quest.stageText(b.q), cw) + (cel ? u.wrapH('Recompensa: ' + rewardTxt(b.d), cw) + 4 : 12) : b.done ? (cel ? 15 : 13) : b.lore ? cel ? 28 : 14 + (loreSel === b.lore ? u.wrapH((G.D.LORE[b.lore] || {}).t || '', cw) + 4 : 0) : b.rep ? 14 : u.wrapH(b.txt, cw) + 4;
   const total = blocks.reduce((a, b) => a + hOf(b), 0) + 8;
   const off = u.scroll('diary', x + 2, ly + 2, w - 4, lh - 4, total);
   u.clip(x + 2, ly + 2, w - 4, lh - 4, () => {
@@ -504,15 +531,15 @@ function drawDiary(x, y, w, h) {
         else if (b.q) {
           const d = b.d;
           u.text(d.n, x + 8, yy, d.type === 'main' ? u.C.gold2 : d.type === 'guild' ? u.C.blue : u.C.ink);
-          u.text('Nível recomendado ' + (d.lvl || 1), x + w - 10, yy, (d.lvl || 1) > G.st.hero.lvl + 1 ? u.C.bad : u.C.mute, { align: 'right' });
+          u.text((cel ? 'nv ' : 'Nível recomendado ') + (d.lvl || 1), x + w - 10, yy, (d.lvl || 1) > G.st.hero.lvl + 1 ? u.C.bad : u.C.mute, { align: 'right' });
           let hh = 12 + u.wrap(d.d || '', x + 8, yy + 12, cw, u.C.ink2);
           hh += u.wrap('» ' + G.S.Quest.stageText(b.q), x + 8, yy + hh + 2, cw, u.C.good) + 2;
-          u.text('Recompensa: ' + rewardTxt(d), x + 8, yy + hh + 2, u.C.gold);
+          if (cel) u.wrap('Recompensa: ' + rewardTxt(d), x + 8, yy + hh + 2, cw, u.C.gold); else u.text('Recompensa: ' + rewardTxt(d), x + 8, yy + hh + 2, u.C.gold);
         } else if (b.done) { const d = b.d; u.text((st.quests[b.done].failed ? '✗ ' : '✓ ') + d.n, x + 8, yy, st.quests[b.done].failed ? u.C.bad : u.C.mute); }
         else if (b.lore) {
           const L = G.D.LORE[b.lore] || { n: b.lore, t: '' };
-          if (u.btn(x + 6, yy - 2, cw, 13, L.n, { left: 1, sel: loreSel === b.lore, icon: 'book' })) loreSel = loreSel === b.lore ? null : b.lore;
-          if (loreSel === b.lore) u.wrap(L.t, x + 8, yy + 13, cw, u.C.ink2);
+          if (cel) { if (G.Kit.linha(x + 5, yy, w - 12, 26, { ic: 'book', n: L.n })) G.folha({ t: L.n, ic: 'book', linhas: L.t }); } else if (u.btn(x + 6, yy - 2, cw, 13, L.n, { left: 1, sel: loreSel === b.lore, icon: 'book' })) loreSel = loreSel === b.lore ? null : b.lore;
+          if (!cel && loreSel === b.lore) u.wrap(L.t, x + 8, yy + 13, cw, u.C.ink2);
         } else if (b.rep) {
           const F = G.D.FACTIONS[b.rep], v = b.v;
           const lab = v <= -10 ? 'Hostil' : v < 0 ? 'Desconfiado' : v < 10 ? 'Neutro' : v < 25 ? 'Amigável' : v < 45 ? 'Honrado' : 'Exaltado';
@@ -573,8 +600,10 @@ function drawSys(x, y, w, h) {
   });
 }
 // ------------------------------------------------------------ desenho
+MN.janela = true;
 MN.draw = function () {
   const u = U();
+  if (u.toque) { MN.toque(); return; }
   u.alpha(0.6, () => u.rect(0, 0, u.W, u.H, '#0a0710'));
   const x = 6, y = 6, w = u.W - 12, h = u.H - 12;
   u.panel(x, y, w, h);
@@ -597,5 +626,12 @@ MN.draw = function () {
   else if (tab === 'map') (online() ? drawMapaOnline : drawMap)(cx, cy, cw, ch);
   else if (tab === 'diary') drawDiary(cx, cy, cw, ch);
   else drawSys(cx, cy, cw, ch);
+};
+// o que a versão de celular (38-toque-menu.js) usa daqui
+MN.E = {
+  get abas() { return online() ? TABS_O : TABS_H; }, get tab() { return tab; }, set tab(v) { tab = v; confirmQuit = false; sysView = 'main'; },
+  get c() { return sel(); }, set c(c) { selId = c.id; U().resetScroll('inv'); }, get cat() { return invCat; }, set cat(k) { invCat = k; U().resetScroll('inv'); },
+  get vista() { return confirmQuit ? 'sair' : sysView; }, set vista(v) { confirmQuit = v === 'sair'; sysView = v === 'sair' ? 'main' : v; U().resetScroll('sis'); },
+  online, conversa, CATS, naCat, serve, veste, usa, planta, lugares, pergaminho, visitados, podeViajar, viaja, diario: drawDiary,
 };
 } // fim do escopo

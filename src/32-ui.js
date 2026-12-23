@@ -9,7 +9,7 @@ const UI = (() => {
     panel: '#211a2c', panel2: '#2b2238', edge: '#8f6c3a', edge2: '#5c4326', dark: '#0f0b14', inset: '#15111d', insetEdge: '#3a2f48',
     btn: '#3a2f48', btnH: '#4d3f60', btnP: '#2a2236', btnHi: '#5d4d72', sel: '#feae34', parch: '#e8d5a9', parchInk: '#3e2731',
   };
-  const U = { k: 2, W: 0, H: 0, mx: -9, my: -9, mdown: false, mpress: false, mrel: false, rpress: false, wheel: 0, tipv: null, hotSet: false, C, scrolls: {}, focusClick: null };
+  const U = { k: 2, W: 0, H: 0, mx: -9, my: -9, mdown: false, mpress: false, mrel: false, rpress: false, wheel: 0, tipv: null, hotSet: false, C, scrolls: {}, focusClick: null, atras: false, get toque() { return G.Cel.on; } };
   U.resize = function () { U.k = G.Render.K; U.W = Math.floor(G.Render.W / U.k); U.H = Math.floor(G.Render.H / U.k); };
   U.begin = function () {
     const I = G.Input;
@@ -22,12 +22,20 @@ const UI = (() => {
     if (U.tipv) U.drawTip();
     G.Render.cv.style.cursor = G.Input.mode === 'locked' ? 'none' : U.pointer ? 'pointer' : 'default';
   };
+  // cenas que ficam atrás de outra continuam na tela, mas o mouse e o dedo só valem para a da frente
+  let guarda = null;
+  U.fundo = function (sim) {
+    if (sim === U.atras) return; U.atras = sim;
+    if (sim) { guarda = [U.mx, U.my, U.mdown, U.mpress, U.wheel]; U.mx = U.my = -1e5; U.mdown = U.mpress = false; U.wheel = 0; }
+    else [U.mx, U.my, U.mdown, U.mpress, U.wheel] = guarda;
+  };
   // ---------- primitivas ----------
   U.rect = (x, y, w, h, col) => { const k = U.k; U.ctx.fillStyle = col; U.ctx.fillRect(Math.round(x * k), Math.round(y * k), Math.round(w * k), Math.round(h * k)); };
   U.alpha = (a, fn) => { U.ctx.globalAlpha = a; fn(); U.ctx.globalAlpha = 1; };
   U.text = function (s, x, y, col, o) {
     o = o || {};
     const k = U.k * (o.s || 1);
+    if (U.toque && o.sh !== false) return G.Cel.texto(U.ctx, String(s), Math.round(x * U.k), Math.round(y * U.k), col || C.ink, o.shc || 'rgba(10,7,16,0.9)', k, o.align) / U.k;
     if (o.sh !== false) F.draw(U.ctx, s, Math.round(x * U.k) + k, Math.round(y * U.k) + k, o.shc || 'rgba(10,7,16,0.9)', k, o.align);
     return F.draw(U.ctx, s, Math.round(x * U.k), Math.round(y * U.k), col || C.ink, k, o.align) / U.k;
   };
@@ -94,7 +102,7 @@ const UI = (() => {
     if (!o.dis && !pressed) U.rect(x + 1, y + 1, w - 2, 1, hov ? '#7a6890' : C.btnHi);
     let tx = x + w / 2, al = 'center';
     if (label) label = U.fit(label, w - (o.icon ? (o.left ? 20 : 18) : o.left ? 7 : 3) - (o.sub ? U.tw(o.sub) + 7 : 0)); // nome comprido termina em reticências
-    if (o.icon) { G.Icons.draw(o.icon, o.left ? x + 3 : x + w / 2 - (U.tw(label) + 14) / 2, y + Math.floor((h - 12) / 2) + (pressed ? 1 : 0)); if (o.left) { tx = x + 18; al = 'left'; } else tx = x + w / 2 + 7; }
+    if (o.icon) { const v = U.toque ? 17 : 14; G.Icons.draw(o.icon, o.left ? x + 3 : x + w / 2 - (U.tw(label) + v) / 2, y + Math.floor((h - 12) / 2) + (pressed ? 1 : 0)); if (o.left) { tx = x + 18; al = 'left'; } else tx = x + w / 2 + v / 2; }
     else if (o.left) { tx = x + 5; al = 'left'; }
     if (label) U.text(label, tx, y + Math.floor((h - 9) / 2) + (pressed ? 1 : 0), o.dis ? '#6b6278' : o.tc || (sel ? C.gold2 : C.ink), { align: al });
     if (o.sub) U.text(o.sub, x + w - 4, y + Math.floor((h - 9) / 2), o.subc || C.ink2, { align: 'right' });
@@ -118,7 +126,9 @@ const UI = (() => {
       if (on && Math.floor((G.time - (U.fieldAt || 0)) * 2.4) % 2 === 0) U.rect(x + 5 - off + cw + (v ? 1 : 0), ty, 1, 10, C.gold2);
     });
     if (on) { const k = U.k / Math.min(window.devicePixelRatio || 1, 3); TF.place(x * k, y * k, w * k, h * k); }
-    if (hov && U.mpress && !U.consumed) { U.consumed = true; if (!on) TF.open(id, value, { max: o.max, filter: o.filter, label: o.label || o.ph, enter: o.enter, esc: o.esc, blur: o.blur }); }
+    const abre = () => TF.open(id, value, { max: o.max, filter: o.filter, label: o.label || o.ph, enter: o.enter, esc: o.esc, blur: o.blur, ok: o.ok, frase: o.frase });
+    if (U.toque) { const a = U.visivel(x, y, w, h); if (a) G.Cel.poeDireto(Object.assign(a, { fn: abre })); return v; } // o teclado do celular só abre dentro do próprio toque
+    if (hov && U.mpress && !U.consumed) { U.consumed = true; if (!on) abre(); }
     return v;
   };
   // área clicável invisível
@@ -141,15 +151,15 @@ const UI = (() => {
     if (o.text) U.text(o.text, x + w / 2, y + Math.floor((h - 9) / 2), C.ink, { align: 'center' });
   };
   // ---------- dica (tooltip) ----------
-  U.tip = function (v) { U.tipv = v; };
+  U.tip = function (v) { if (U.toque) { if (!G.Cel.segura) return; G.Cel.dica = true; } U.tipv = v; }; // com o dedo, a explicação aparece ao segurar
   U.drawTip = function () {
     let lines = U.tipv;
     if (typeof lines === 'string') lines = [{ t: lines }];
-    const maxW = 200;
+    const maxW = U.toque ? Math.min(200, U.W - 16) : 200;
     const rows = [];
     for (const l of lines) {
       if (l.sep) { rows.push({ sep: 1 }); continue; }
-      for (const s of F.wrap(l.t, l.w || maxW)) rows.push({ t: s, c: l.c, b: l.b });
+      for (const s of F.wrap(l.t, Math.min(l.w || maxW, U.toque ? maxW : 9999))) rows.push({ t: s, c: l.c, b: l.b });
     }
     let w = 0; for (const r of rows) if (r.t) w = Math.max(w, U.tw(r.t));
     w += 10;
@@ -158,6 +168,7 @@ const UI = (() => {
     if (x + w > U.W - 2) x = U.mx - w - 6;
     if (y + h > U.H - 2) y = Math.max(2, U.H - h - 2);
     if (x < 2) x = 2;
+    if (U.toque) { x = clamp(Math.round(U.mx - w / 2), 2, Math.max(2, U.W - w - 2)); y = U.my - h - 16; if (y < 2) y = Math.min(U.my + 22, Math.max(2, U.H - h - 2)); } // acima do dedo, que cobre o que está embaixo dele
     U.rect(x, y, w, h, '#0a0710'); U.rect(x + 1, y + 1, w - 2, h - 2, '#5c4326'); U.rect(x + 2, y + 2, w - 4, h - 4, '#1a1423');
     let yy = y + 4;
     for (const r of rows) { if (r.sep) { U.rect(x + 4, yy + 2, w - 8, 1, '#3a2f48'); yy += 5; continue; } U.text(r.t, x + 5, yy, r.c || C.ink); yy += 11; }
@@ -168,10 +179,12 @@ const UI = (() => {
   U.scroll = function (id, x, y, w, h, contentH) {
     const s = U.scrolls[id] || (U.scrolls[id] = { off: 0 });
     const max = Math.max(0, contentH - h);
+    if (U.toque && max > 0 && !U.atras) s.off -= G.Cel.rola(id, x, y, w, h);
     if (U.hover(x, y, w, h) && U.wheel) s.off += U.wheel * 22;
     s.off = clamp(s.off, 0, max);
     if (max > 0) { // barra
       const bh = Math.max(12, Math.round(h * h / contentH)), by = y + Math.round((h - bh) * (s.off / max));
+      if (U.toque) return Math.round(s.off); // com o dedo, a barra é só um sinal e fica por cima do conteúdo (Kit.rola)
       U.rect(x + w - 3, y, 3, h, '#15111d'); U.rect(x + w - 3, by, 3, bh, '#5c4326');
       if (U.hover(x + w - 6, y, 6, h) && U.mdown) s.off = clamp(((U.my - y) / h) * contentH - h / 2, 0, max);
     }
@@ -182,6 +195,12 @@ const UI = (() => {
     corte = a ? [Math.max(a[0], x), Math.max(a[1], y), Math.min(a[2], x + w), Math.min(a[3], y + h)] : [x, y, x + w, y + h];
     c.save(); c.beginPath(); c.rect(x * k, y * k, w * k, h * k); c.clip();
     try { fn(); } finally { c.restore(); corte = a; }
+  };
+  // a parte de um retângulo que está à vista dentro da área recortada (ou null)
+  U.visivel = function (x, y, w, h) {
+    if (!corte) return { x, y, w, h };
+    const a = Math.max(x, corte[0]), b = Math.max(y, corte[1]), c = Math.min(x + w, corte[2]), d = Math.min(y + h, corte[3]);
+    return c - a > 4 && d - b > 4 ? { x: a, y: b, w: c - a, h: d - b } : null;
   };
   U.resetScroll = (id) => { if (U.scrolls[id]) U.scrolls[id].off = 0; };
   // separador

@@ -35,12 +35,12 @@ const BIOME = {
 };
 function buildBg() {
   const bi = BIOME[enc.biome] || BIOME.field;
-  const key = enc.biome + bw + 'x' + bh;
+  const key = enc.biome + bw + 'x' + bh + (campoH ? 'p' : '');
   if (bgKey === key && bgc) return;
   bgKey = key;
   const { c, x } = G.R.mkCanvas(bw, bh);
   const rnd = seededRand(bw * 7 + bh + (enc.biome || '').length * 131);
-  const hz = Math.round(bh * 0.46);
+  const hz = Math.round(bh * (campoH ? 0.37 : 0.46)); // no celular em pé o campo é mais alto que largo: mais chão
   const g = x.createLinearGradient(0, 0, 0, hz); g.addColorStop(0, bi.sky[0]); g.addColorStop(1, bi.sky[1]);
   x.fillStyle = g; x.fillRect(0, 0, bw, hz);
   if (enc.biome === 'corrupt' || enc.biome === 'void') { for (let i = 0; i < 60; i++) { x.fillStyle = rnd() < 0.5 ? '#d68ee8' : '#8a4bd1'; x.fillRect(Math.floor(rnd() * bw), Math.floor(rnd() * hz * 0.8), 1, 1); } }
@@ -83,7 +83,28 @@ const ENEMY_POS = [
 // a faixa de baixo da tela fica para os menus: as posições verticais são comprimidas
 let ach = 0.64;
 const fy = (y) => 0.5 + (y - 0.6) * ach;
+// celular em pé: inimigos em duas colunas à esquerda, o grupo em duas à direita, usando a altura toda
+const POS_PE = [[[0.3, 0.76]], [[0.36, 0.62], [0.2, 0.86]], [[0.38, 0.56], [0.15, 0.7], [0.38, 0.86]], [[0.39, 0.54], [0.14, 0.62], [0.39, 0.78], [0.14, 0.88]], [[0.4, 0.52], [0.14, 0.58], [0.4, 0.7], [0.14, 0.78], [0.37, 0.92]], [[0.4, 0.52], [0.14, 0.57], [0.4, 0.69], [0.14, 0.75], [0.4, 0.87], [0.14, 0.94]]];
+let campoH = 0; // celular em pé: altura do campo na tela (o resto é o painel); 0 quando o campo ocupa a tela toda
+// celular deitado: sobra largura e falta altura. Os inimigos se espalham para os lados em duas fileiras, sempre acima do painel de comandos
+const POS_DEITADO = [[0.27], [0.36, 0.17], [0.41, 0.26, 0.11], [0.44, 0.32, 0.2, 0.08], [0.46, 0.36, 0.26, 0.16, 0.06], [0.47, 0.385, 0.3, 0.215, 0.13, 0.045]];
+function layoutDeitado() {
+  const de = (f) => B.units.filter(f), foes = de((u) => u.side === 'E'), n = Math.min(6, Math.max(1, foes.length)), poe = (u, x, y) => { u.bx = Math.round(x * bw); u.by = Math.round(y * bh); };
+  const baixo = clamp((G.UI.H - altBotao() * 2 - 25) / G.UI.H, 0.56, 0.7), alto = baixo - 0.1;
+  foes.forEach((u, i) => { const x = POS_DEITADO[n - 1][i]; poe(u, x === undefined ? 0.1 + (i % 3) * 0.16 : x, n === 1 || i % 2 ? baixo : alto); });
+  de((u) => u.side === 'P' && u.kind === 'hero').forEach((u, i) => poe(u, [0.7, 0.81, 0.74, 0.86][i % 4], [0.51, 0.55, 0.67, 0.71][i % 4]));
+  de((u) => u.side === 'P' && u.kind !== 'hero').forEach((u, i) => poe(u, 0.6 - (i % 2) * 0.05, 0.56 + i * 0.13));
+}
+function layoutPe() {
+  const de = (f) => B.units.filter(f), foes = de((u) => u.side === 'E'), n = Math.min(6, Math.max(1, foes.length));
+  const poe = (u, x, y) => { u.bx = Math.round(x * bw); u.by = Math.round(y * bh); };
+  foes.forEach((u, i) => { const p = POS_PE[n - 1][Math.min(i, n - 1)] || [0.14 + (i % 2) * 0.26, 0.95]; poe(u, p[0], p[1]); });
+  de((u) => u.side === 'P' && u.kind === 'hero').forEach((u, i) => poe(u, 0.7 + (i % 2) * 0.17, 0.57 + i * 0.12));
+  de((u) => u.side === 'P' && u.kind !== 'hero').forEach((u, i) => poe(u, 0.56, 0.68 + i * 0.15));
+}
 function layout() {
+  if (campoH) { layoutPe(); return; }
+  if (G.UI.toque) { layoutDeitado(); return; }
   ach = clamp(((G.UI.H - 104) / G.UI.H - 0.5) / 0.3, 0.3, 0.64); // em telas baixas, um pouco mais: os pés ficam acima dos menus
   const foes = B.units.filter((u) => u.side === 'E');
   const n = Math.min(6, Math.max(1, foes.length));
@@ -107,8 +128,9 @@ function toUI(x, y) { const K = G.Render.K; return [Math.round((x * bS) / K), Ma
 let palcoW = 0, palcoH = 0;
 function palco() {
   const R = G.Render; palcoW = R.W; palcoH = R.H;
-  bS = Math.max(2, Math.round(R.H / 190));
-  bw = Math.ceil(R.W / bS); bh = Math.ceil(R.H / bS);
+  bS = Math.max(2, Math.round(R.H / 190)); campoH = 0;
+  if (G.UI.toque) { const U = G.UI; if (U.H > U.W) campoH = U.H - painelH(); bS = Math.max(1, Math.round(campoH ? Math.min(R.W / 195, (campoH * R.K) / 200) : R.H / 190)); }
+  bw = Math.ceil(R.W / bS); bh = Math.ceil((campoH ? campoH * R.K : R.H) / bS);
   const m = G.R.mkCanvas(bw, bh); wc = m.c; wx = m.x;
   bgKey = ''; buildBg();
   if (B) layout();
@@ -228,7 +250,7 @@ function playEvent(e) {
   void u;
 }
 // online: em grupo tudo anda um pouco mais rápido (tem gente esperando a vez) e corre quando os outros já estão adiante
-function speed() { const v = G.settings.battleSpeed || 1; return rede ? v * (B.units.some((u) => u.kind === 'hero' && u.c.k !== rede.k) ? 1.25 : 1) * (1 + Math.min(4, rede.atraso()) + clamp((B.ev.length - evi - 14) * 0.05, 0, 1)) : v; }
+function speed() { const v = (G.settings.battleSpeed || 1) * (!rede && G.Cel.on && G.Cel.dedo ? 2.5 : 1); return rede ? v * (B.units.some((u) => u.kind === 'hero' && u.c.k !== rede.k) ? 1.25 : 1) * (1 + Math.min(4, rede.atraso()) + clamp((B.ev.length - evi - 14) * 0.05, 0, 1)) : v; }
 function stepPlay(dt) {
   evT -= dt * speed();
   while (evT <= 0) {
@@ -362,6 +384,7 @@ function leave(val) {
   });
 }
 // ------------------------------------------------------------ atualização
+BT.escolhendo = () => state === 'input' && !!(pick || (menu && menu.tab)); // há algo para o "voltar" fechar
 BT.update = function (dt) {
   t += dt;
   for (const p of parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; }
@@ -585,7 +608,10 @@ function chooseTarget(u) {
   const p = pick; pick = null;
   if (p.kind === 'enemy' || p.kind === 'ally' || p.kind === 'ko') doAct(Object.assign({}, p.act, { target: u }));
 }
-function startPick(kind, act, notSelf) { pick = { kind, act, notSelf }; G.A.sfx('click'); }
+function startPick(kind, act, notSelf) {
+  pick = { kind, act, notSelf }; G.A.sfx('click');
+  if (G.UI.toque) { const v = B.units.filter(validTarget); if (v.length === 1) chooseTarget(v[0]); } // celular: com um alvo só não é preciso escolher
+}
 function drawLog() {
   const U = G.UI;
   let y = 32;
@@ -698,7 +724,7 @@ function drawBanner() {
   if (!banner) return;
   const a = banner.t < 0.12 ? banner.t / 0.12 : clamp((durBanner(banner) - banner.t) / 0.3, 0, 1);
   const L = G.Font.wrap(banner.txt, Math.min(U.W - 50, banner.big ? 340 : 9999)), h = 5 + L.length * 11;
-  const w = Math.min(U.W - 20, Math.max(...L.map((s) => U.tw(s))) + 30), x = Math.round(U.W / 2 - w / 2), y = 32;
+  const w = Math.min(U.W - 20, Math.max(...L.map((s) => U.tw(s))) + 30), x = Math.round(U.W / 2 - w / 2), y = U.toque ? 29 : 32;
   U.alpha(a * 0.85, () => U.rect(x, y, w, h, banner.side === 'P' ? '#16263a' : '#3a1622'));
   U.alpha(a, () => { U.rect(x, y + h - 1, w, 1, banner.side === 'P' ? '#5fb4e8' : '#e43b44'); L.forEach((s, i) => U.text(s, U.W / 2, y + 4 + i * 11, banner.big ? '#fee761' : '#f4ecd8', { align: 'center' })); });
 }
@@ -756,6 +782,176 @@ function drawResult() {
     if (U.btn(x + w / 2 - 55, y + h - 24, 110, 18, 'Continuar')) { result = { kind: 'done' }; leave(r.kind === 'lostok' ? 'lose' : 'gameover'); }
   }
 }
+// ------------------------------------------------------------ celular
+// Em pé: campo em cima; embaixo os cartões do grupo e seis botões grandes. Deitado: os mesmos quadros por cima do campo.
+G.on('toque', () => { palcoW = 0; });
+const altBotao = () => { const U = G.UI; return U.H > U.W ? clamp(Math.floor((U.H * 0.31 - 62) / 2), 26, 34) : 26; };
+const painelH = () => 63 + altBotao() * 2;
+const infoUnidade = (u) => { const l = unitTip(u); G.folha({ t: u.name + ' · Nv ' + u.lvl, c: l[0].c, look: u.kind === 'hero' ? u.look : null, ic: u.kind === 'hero' ? null : 'skull', linhas: l.slice(1) }); };
+function ordemCel(larg) {
+  const U = G.UI, cur = B.order[B.oi], oi = Math.max(0, B.oi), n = Math.floor((larg - 30) / 21);
+  const show = B.order.slice(oi).concat(B.order.slice(0, oi)).filter((u) => u.alive() && u.shown).slice(0, n);
+  U.alpha(0.82, () => U.rect(3, 3, show.length * 21 + 28, 23, '#120d1a'));
+  U.text('R' + Math.max(1, B.round), 15, 10, U.C.mute, { align: 'center' });
+  show.forEach((u, i) => {
+    const x = 28 + i * 21, y = 5;
+    U.rect(x - 1, y, 19, 19, u === cur && !i ? '#fee761' : u.side === 'P' ? '#2a6fb0' : '#a22633'); U.rect(x, y + 1, 17, 17, '#1a1423');
+    if (u.kind === 'hero') U.img(G.R.Chars.portrait(u.look), 4, 2, 24, 24, x, y + 1, 0.7);
+    else { const sp = G.R.Mon.mini(u.def), sc = Math.min(16 / sp.width, 16 / sp.height, 1); U.img(sp, 0, 0, sp.width, sp.height, x + (17 - sp.width * sc) / 2, y + 18 - sp.height * sc, sc); }
+    if (U.click(x - 1, y - 3, 21, 25)) infoUnidade(u);
+  });
+}
+// um cartão por herói: nome, vida, recurso e efeitos. Tocar mostra os detalhes, ou escolhe o alvo
+function cartoesCel(x, y, larg) {
+  const U = G.UI, h = B.units.filter((u) => u.side === 'P' && u.kind === 'hero' && !(rede && !u.shown)), w = Math.min(104, Math.floor((larg - (h.length - 1) * 2) / Math.max(1, h.length)));
+  h.forEach((u, i) => {
+    const X = x + i * (w + 2), vez = u.active, alvo = pick && validTarget(u);
+    U.rect(X, y, w, 38, alvo ? (Math.floor(t * 4) % 2 ? '#fee761' : C2.gold) : vez ? '#feae34' : '#3a2f48'); U.rect(X + 1, y + 1, w - 2, 36, vez ? '#2b2238' : '#15111d');
+    const st = u.st.filter((s) => s.dur > 0 && s.id !== 'barreira' && STD()[s.id]).length, ns = Math.min(st, w > 70 ? 3 : 2);
+    U.text(U.fit(u.name, w - 7 - ns * 10), X + 4, y + 2, u.dko ? U.C.bad : rede && u.c.k === rede.k ? '#5fd3c7' : vez ? U.C.gold2 : U.C.ink);
+    if (ns) statusIcons(u, X + w - ns * 10 - 1, y + 2, ns);
+    U.bar(X + 3, y + 13, w - 6, 11, u.dhp, u.maxHp, G.R.shade(hpCol(u.dhp, u.maxHp), -0.42), { ghost: u.ghp }); // mais escuras que no computador: os números ficam em cima delas
+    const bar = C().barrierOf(u), hp = Math.max(0, Math.round(u.dhp)) + (w > 60 || u.maxHp < 100 ? '/' + u.maxHp : '');
+    if (bar) { U.text(hp, X + 5, y + 14, U.C.ink); U.text('+' + bar, X + w - 5, y + 14, '#bfe6ff', { align: 'right' }); } else U.text(hp, X + w / 2, y + 14, U.C.ink, { align: 'center' });
+    const R = G.D.RES[u.resId]; if (R) { U.bar(X + 3, y + 25, w - 6, 10, u.dres, u.maxRes, G.R.shade(R.c, -0.45)); U.text(u.dres + '/' + u.maxRes, X + w / 2, y + 26, U.C.ink, { align: 'center' }); }
+    if (U.click(X, y, w, 38)) { if (alvo) chooseTarget(u); else if (!pick) infoUnidade(u); }
+  });
+}
+const C2 = G.UI.C;
+function acoesCel(x, y, w) {
+  const U = G.UI, u = B.cur, hb = altBotao(), falta = rede ? rede.resta() : null;
+  U.text(falta != null ? 'Sua vez · ' + falta + ' s' : 'Vez de ' + u.name, x + w / 2, y, falta != null && falta <= 10 ? U.C.bad : U.C.gold, { align: 'center' });
+  const acted = u.actionUsed && u.extra <= 0, acts = G.S.Char.actives(u.c).map((p) => G.D.SK[p.id]).filter(Boolean), habs = acts.filter((s) => s.cat !== 'mag'), mags = acts.filter((s) => s.cat === 'mag');
+  const semFuga = B.opts.boss || B.opts.noFlee, L = [
+    ['Atacar', 'swords', 'attack', acted, 'Ataque básico com ' + C().weaponOf(u).n], ['Habilidades', 'star', 'hab', !habs.length, habs.length ? 'Técnicas da classe' : 'Nenhuma técnica'], ['Magias', 'orb', 'mag', !mags.length, mags.length ? 'Magias conhecidas' : 'Esta classe não conjura magias'],
+    ['Itens', 'potion', 'item', acted, 'Usar um consumível'], ['Defender', 'defend', 'defend', acted, 'Desvantagem nos ataques contra você e −30% de dano até seu turno. Recupera recurso.'],
+    u.actionUsed ? ['Passar', 'clock', 'end', false, 'Encerra o turno (você ainda tem uma ação bônus)'] : ['Fugir', 'exit', 'flee', semFuga, semFuga ? 'Não dá para fugir desta luta' : rede ? 'Teste de Destreza. Só você sai da luta.' : 'Teste de Destreza do grupo'],
+  ];
+  L.forEach(([lab, ic, k, dis, tip], i) => {
+    const a = Math.round((w * (i % 3)) / 3), b = Math.round((w * ((i % 3) + 1)) / 3);
+    if (U.btn(x + a, y + 12 + Math.floor(i / 3) * (hb + 2), b - a - 2, hb, lab, { icon: G.Icons.has(ic) ? ic : 'quest', dis, tip, sel: k === 'end', col: k === 'attack' ? '#5a2530' : null })) {
+      pick = null; G.Cel.vibra(6);
+      if (k === 'attack') { menu.tab = null; startPick('enemy', { kind: 'attack' }); } else if (k === 'defend' || k === 'flee' || k === 'end') doAct({ kind: k });
+      else { menu.tab = k; U.resetScroll('bsk'); menu.habs = habs; menu.mags = mags; }
+    }
+  });
+}
+// habilidades, magias e itens: linhas altas com o custo e o começo da descrição; o "i" mostra tudo
+function listaCel() {
+  const U = G.UI, K = G.Kit, u = B.cur, tab = menu.tab, R = G.D.RES[u.resId], rows = [], rh = 30;
+  if (tab === 'item') {
+    const seen = new Set();
+    for (const e of G.st.inv) { if (!e.n || seen.has(e.id) || !itemUsable(e.id)) continue; seen.add(e.id); const b = G.D.ITEMS[e.id]; rows.push({ ic: b.ic, n: b.n, sub: b.d || '', dir: '×' + G.S.Inv.count(e.id), tip: [{ t: b.d || '' }], go: () => useItemUI(e.id) }); }
+  } else for (const sk of tab === 'hab' ? menu.habs : menu.mags) {
+    const why = C().whyNot(u, sk), custo = C().skillCost(u, sk), r = Math.max(1, u.rank(sk.id));
+    rows.push({ ic: sk.ic, n: sk.n, sub: why || G.D.skDesc(sk, r), subc: why ? '#d2696e' : null, dir: custo ? String(custo) : '—', dirc: R ? R.c : null, dis: !!why, tip: skillTip(u, sk, why).slice(1), go: () => useSkillUI(sk) });
+  }
+  const pe = U.H > U.W, w = pe ? U.W - 4 : Math.min(360, U.W - 6), h = Math.min(Math.max(1, rows.length) * rh + 35, pe ? Math.round(U.H * 0.68) : U.H - 30), x = 2, y = U.H - h - 2;
+  U.alpha(0.4, () => U.rect(0, 0, U.W, U.H, '#0a0710'));
+  U.panel(x, y, w, h);
+  U.text(tab === 'hab' ? 'Habilidades' : tab === 'mag' ? 'Magias' : 'Itens', x + 10, y + 11, U.C.gold);
+  if (R && tab !== 'item') U.text(u.res + ' ' + R.n, x + w - 44, y + 11, R.c, { align: 'right' });
+  if (K.fechar(x + w - 37, y + 4)) { menu.tab = null; return; }
+  if (!rows.length) U.text('Nenhum item utilizável.', x + 10, y + 38, U.C.mute);
+  const vh = h - 35, off = U.scroll('bsk', x + 5, y + 30, w - 10, vh, rows.length * rh); let faz = null;
+  U.clip(x + 5, y + 30, w - 10, vh, () => rows.forEach((r, i) => {
+    const ry = y + 30 + i * rh - off; if (ry + rh < y + 30 || ry > y + 30 + vh) return;
+    const det = () => G.folha({ t: r.n, ic: r.ic && G.Icons.has(r.ic) ? r.ic : 'quest', linhas: r.tip, acoes: [{ n: 'Usar', dis: r.dis, forte: !r.dis, fn: r.go }], fechar: 'Voltar' });
+    if (K.linha(x + 6, ry, w - 42, rh - 2, Object.assign({}, r, { ic: r.ic && G.Icons.has(r.ic) ? r.ic : 'quest' }))) faz = r.dis ? det : r.go;
+    if (U.btn(x + w - 35, ry, 27, rh - 2, 'i', { tc: U.C.gold })) faz = det;
+  }));
+  if (faz) faz();
+}
+// escolher o alvo: botões com nome e vida. Tocar na própria criatura também vale
+// deitado, a lista é larga e baixa (com o Cancelar na última casa), para as criaturas continuarem à vista
+function alvosCel() {
+  const U = G.UI, l = B.units.filter(validTarget), pe = U.H > U.W, casas = l.length + (pe ? 0 : 1), cols = pe ? 2 : Math.min(casas, clamp(Math.floor((U.W - 16) / 100), 3, 6)), rh = 29, topo = pe ? 28 : 18, x = 2, w = pe ? U.W - 4 : Math.min(U.W - 4, cols * 118 + 12), nl = Math.max(1, Math.ceil(casas / cols)), h = nl * rh + topo + 3, y = U.H - h - 3, cw = (w - 12) / cols;
+  U.panel(x, y, w, h);
+  U.text(pick.kind === 'enemy' ? 'Escolha um inimigo' : pick.kind === 'ko' ? 'Quem levantar?' : 'Escolha um aliado', x + 10, y + (pe ? 11 : 6), U.C.gold2);
+  if (pe ? U.btn(x + w - 66, y + 4, 60, 22, 'Cancelar') : U.btn(Math.round(x + 6 + (cols - 1) * cw), y + topo + (nl - 1) * rh, Math.round(cw) - 2, rh - 2, 'Cancelar')) { pick = null; G.A.sfx('cancel'); return; }
+  let quem = null;
+  const iguais = {}; for (const u of l) (iguais[u.name] = iguais[u.name] || []).push(u); // dois com o mesmo nome ganham uma letra, na lista e em cima da criatura
+  const letra = (u) => (iguais[u.name].length > 1 ? 'ABCDEF'[iguais[u.name].indexOf(u)] : '');
+  for (const u of l) if (letra(u)) { const b = uBox(u), [ux, uy] = toUI(b.x + b.w / 2, b.y); U.rect(ux + 8, uy - (u.side === 'E' ? 22 : 12), 9, 11, '#120d1a'); U.text(letra(u), ux + 13, uy - (u.side === 'E' ? 21 : 11), U.C.gold2, { align: 'center' }); }
+  l.forEach((u, i) => {
+    const X = Math.round(x + 6 + (i % cols) * cw), Y = y + topo + Math.floor(i / cols) * rh, W = Math.round(cw) - 2;
+    if (U.btn(X, Y, W, rh - 2, '')) quem = u;
+    if (U.hover(X, Y, W, rh - 2) && U.mdown) hoverU = u;
+    const lt = letra(u); if (lt) U.text(lt, X + W - 5, Y + 4, U.C.gold2, { align: 'right' });
+    U.text(U.fit(u.name, W - (lt ? 19 : 10)), X + 5, Y + 4, u.side === 'E' ? '#f4c9a8' : U.C.ink); U.bar(X + 5, Y + 16, W - 10, 7, u.dhp, u.maxHp, hpCol(u.dhp, u.maxHp));
+  });
+  if (quem) chooseTarget(quem);
+}
+function toqueNoCampo(alt) {
+  const U = G.UI; if (!U.mpress || U.consumed || U.my >= alt) return;
+  let q = null, bd = 1e9;
+  for (const u of B.units) {
+    if (!u.shown || (u.dko && u.alpha <= 0) || (pick && !validTarget(u))) continue;
+    const b = uBox(u), [x0, y0] = toUI(b.x, b.y), [x1, y1] = toUI(b.x + b.w, b.y + b.h), f = pick ? 9 : 3;
+    if (U.mx < x0 - f || U.my < y0 - f - 6 || U.mx > x1 + f || U.my > y1 + f) continue;
+    const d = Math.hypot(U.mx - (x0 + x1) / 2, U.my - (y0 + y1) / 2); if (d < bd) { bd = d; q = u; }
+  }
+  if (!q) return; U.consumed = true; G.Cel.vibra(6);
+  if (pick) chooseTarget(q); else infoUnidade(q);
+}
+function resultadoCel() {
+  const U = G.UI, r = result; if (!r || r.kind === 'fled' || r.kind === 'done') return;
+  const w = Math.min(U.W - 8, 330), L = [], C1 = U.C; let tit = 'Derrota...', go = null;
+  if (r.kind === 'win') {
+    tit = r.esc ? 'O inimigo escapou!' : 'Vitória!'; go = 'win';
+    L.push({ t: 'Experiência', c: C1.ink2, dir: '+' + r.xp + ' XP', dc: C1.blue }); if (r.menos) L.push({ t: 'Este inimigo era forte demais para o seu nível, então parte da experiência se perdeu.', c: C1.mute });
+    L.push({ t: 'Ouro', c: C1.ink2, dir: '+' + fmtGold(r.gold), dc: C1.gold });
+    if (r.items.length) { L.push({ v: 4 }, { t: 'Espólios', c: C1.ink2 }); for (const it of r.items) L.push({ ic: it.ic ? (G.Icons.has(it.ic) ? it.ic : 'quest') : null, t: it.name, c: it.c, tip: it.tip }); }
+    for (const up of r.ups || []) {
+      const last = up.ups[up.ups.length - 1], novo = [].concat(...up.ups.map((q) => q.learned)).map((id) => (G.D.SK[id] ? G.D.SK[id].n : id));
+      L.push({ v: 4 }, { t: up.c.name + ' alcançou o nível ' + last.lvl + '!', c: C1.gold2 }, { t: '+' + up.ups.reduce((a, q) => a + q.apts, 0) + ' atributo, +' + up.ups.reduce((a, q) => a + q.spts, 0) + ' habilidade' + (novo.length ? ' · Novo: ' + novo.join(', ') : ''), c: C1.good });
+    }
+  } else if (r.kind === 'caiu') { tit = 'Você caiu...'; go = 'lose'; L.push({ t: 'A luz da Fenda puxa você de volta ao Bastião.' + (r.perde ? ' No caminho, ' + fmtGold(r.perde) + ' de ouro ficaram para trás.' : ''), c: C1.ink2 }); }
+  else if (r.kind === 'erro') { tit = 'A luta parou'; go = 'fled'; L.push({ t: r.txt, c: C1.ink2 }); }
+  else { go = r.kind === 'lostok' ? 'lose' : 'gameover'; L.push({ t: r.kind === 'lostok' ? 'Vocês foram vencidos, mas a história continua.' : 'Todos os heróis caíram. A escuridão avança sobre Eldoria...', c: C1.ink2 }); }
+  let tot = 0; for (const l of L) { l.q = l.v ? [] : G.Font.wrap(l.t, w - 26 - (l.ic ? 18 : 0) - (l.dir ? U.tw(l.dir) + 8 : 0)); l.h = l.v || l.q.length * 11 + (l.ic ? 7 : 3); tot += l.h; }
+  const h = Math.min(tot + 68, U.H - 6), x = Math.round((U.W - w) / 2), y = Math.round((U.H - h) / 2), vh = h - 62;
+  U.panel(x, y, w, h); U.rect(x + 3, y + 3, w - 6, 19, '#170f20'); U.rect(x + 3, y + 22, w - 6, 1, C1.edge); U.text(tit, U.W / 2, y + 8, C1.gold, { align: 'center' });
+  const off = U.scroll('fimluta', x + 5, y + 26, w - 10, vh, tot); let yy = y + 27 - off;
+  U.clip(x + 4, y + 25, w - 8, vh, () => { for (const l of L) { if (l.ic) G.Icons.draw(l.ic, x + 12, yy); (l.q || []).forEach((s, i) => U.text(s, x + 12 + (l.ic ? 18 : 0), yy + (l.ic ? 2 : 0) + i * 11, l.c)); if (l.dir) U.text(l.dir, x + w - 13, yy, l.dc, { align: 'right' }); if (l.tip && U.click(x + 8, yy - 2, w - 20, l.h)) G.folha({ t: l.t, c: l.c, ic: l.ic, linhas: l.tip.slice(1) }); yy += l.h; } });
+  if (U.btn(x + 8, y + h - 34, w - 16, 27, 'Continuar', { sel: true })) { result = { kind: 'done' }; leave(go); }
+}
+// online: quem estamos esperando, e a saída para quem caiu
+function esperaCel(pe, x, y, w) {
+  const U = G.UI, m = B && meu(), ko = m && m.ko && !m.gone; let txt = 'Entrando na luta…';
+  if (B) { const s = Mu().segura(), cur = B.cur, falta = rede.resta(); txt = s ? s.n + ' está entrando…' : rede.esperando() ? 'Enviando sua ação…' : cur && cur.c && cur.c.k !== rede.k ? 'Vez de ' + cur.name + (falta != null ? ' · ' + falta + ' s' : '') : ''; }
+  if (!txt && !ko) return false;
+  if (!pe) { const h = ko ? 68 : 19; y = U.H - h + 1; U.panel(x, U.H - h - 4, w, h, 'glass'); }
+  if (txt) U.text(txt, x + w / 2, y, U.C.gold2, { align: 'center' });
+  if (ko) { U.wrap('Você caiu. Alguém pode te reviver, ou espere o fim da luta.', x + 5, y + 12, w - 10, U.C.ink2, { maxLines: 2 }); if (U.btn(x + 3, y + 36, w - 6, 26, 'Desistir e ir ao Bastião', { icon: 'exit' })) abandona(); }
+  return true;
+}
+function drawCel() {
+  const U = G.UI, pe = campoH > 0, alt = pe ? campoH : U.H, hb = altBotao(), minha = state === 'input' && B && B.cur && menu, fim = state === 'result' && result && result.kind !== 'fled' && result.kind !== 'done';
+  const wa = pe ? U.W - 6 : 222, xa = 4, ya = pe ? alt + 47 : U.H - hb * 2 - 18, xc = pe ? 4 : xa + wa + 4, yc = pe ? alt + 5 : U.H - 42, lista = minha && menu.tab && !pick;
+  const inerte = (sim, f) => { const era = U.atras; if (sim) U.fundo(true); f(); U.fundo(era); }; // o que está coberto continua desenhado, mas não recebe o toque
+  if (pe) { U.rect(0, alt, U.W, U.H - alt, '#1a1423'); U.rect(0, alt, U.W, 1, U.C.edge); U.rect(0, alt + 1, U.W, 1, U.C.edge2); }
+  if (B) {
+    drawField();
+    inerte(fim || lista, () => ordemCel(U.W - 6 - (rede ? 42 : 0)));
+    if (pe || !minha || !pick) inerte(fim || lista || (pick && pe), () => cartoesCel(xc, yc, U.W - xc - 4));
+    if (!minha && !fim) {
+      const l = log.slice(pe ? -5 : -4);
+      if (!pe) l.forEach((q, i) => { const a = clamp(4 - q.t / 2.5, 0, 1); if (a > 0) { U.alpha(a * 0.45, () => U.rect(3, 30 + i * 11, U.tw(q.txt) + 7, 11, '#120d1a')); U.alpha(a, () => U.text(q.txt, 6, 32 + i * 11, q.c)); } });
+      else if (!rede || state !== 'outro') { l.forEach((q, i) => U.alpha(0.45 + 0.55 * ((i + 1) / l.length), () => U.text(U.fit(q.txt, wa - 8), xa + 4, ya + 1 + i * 11, q.c))); if (!rede && G.st.stats.battles < 4) U.text('Segure o dedo na tela para acelerar', U.W / 2, U.H - 13, U.C.mute, { align: 'center' }); }
+    }
+  }
+  if (rede && !minha && !fim && (state === 'outro' || !B)) esperaCel(pe, xa, ya, wa);
+  if (rede) G.On.hudLutaCel(pe, fim);
+  if (minha) {
+    if (pick) alvosCel();
+    else if (lista) listaCel();
+    else { if (!pe) U.panel(xa - 2, ya - 7, wa + 4, U.H - ya + 5); acoesCel(xa, ya, wa); }
+  }
+  if (B) drawBanner();
+  if (!fim && !lista) toqueNoCampo(alt);
+  if (fim) { U.alpha(0.55, () => U.rect(0, 0, U.W, U.H, '#0a0710')); resultadoCel(); }
+}
 BT.draw = function () {
   const R = G.Render; if (R.W !== palcoW || R.H !== palcoH) palco();
   const x = wx;
@@ -768,6 +964,7 @@ BT.draw = function () {
   R.ctx.drawImage(wc, 0, 0, bw, bh, sh * bS, 0, bw * bS, bh * bS);
   if (flashT > 0) { R.ctx.fillStyle = 'rgba(255,255,255,' + Math.min(0.5, flashT * 5) + ')'; R.ctx.fillRect(0, 0, R.W, R.H); }
   const U = G.UI;
+  if (U.toque) { drawCel(); return; }
   if (B) { drawOrder(); drawLog(); drawField(); drawParty(); }
   if (state === 'input') drawMenu();
   if (rede && state === 'outro') drawEspera();

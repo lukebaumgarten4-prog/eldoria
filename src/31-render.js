@@ -15,18 +15,27 @@ const Render = (() => {
     addEventListener('resize', () => R.resize());
   };
   R.resize = function () {
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const W = Math.max(320, Math.floor(innerWidth * dpr)), H = Math.max(240, Math.floor(innerHeight * dpr));
+    let W, H; const cel = G.Cel.on, est = R.cv.style;
+    if (cel) { // celular: desenhado várias vezes menor e ampliado sem borrar pelo navegador
+      if (G.TextField.id) return;
+      const dpr = window.devicePixelRatio || 1, lw = Math.max(200, innerWidth) * dpr, lh = Math.max(200, innerHeight) * dpr, e = G.Cel.escala(lw, lh, dpr);
+      W = Math.ceil(lw / e.m); H = Math.ceil(lh / e.m); R.K = e.K / e.m; R.S = e.S / e.m;
+      est.width = (W * e.m) / dpr + 'px'; est.height = (H * e.m) / dpr + 'px';
+    } else {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      W = Math.max(320, Math.floor(innerWidth * dpr)); H = Math.max(240, Math.floor(innerHeight * dpr));
+      R.S = Math.max(1, Math.round(H / 272));
+      let K = Math.max(1, Math.floor(H / 300));
+      while (K > 1 && W / K < 400) K--;
+      R.K = K; est.width = est.height = '';
+    }
     R.cv.width = W; R.cv.height = H; R.W = W; R.H = H;
-    R.S = Math.max(1, Math.round(H / 272));
-    let K = Math.max(1, Math.floor(H / 300));
-    while (K > 1 && W / K < 400) K--;
-    R.K = K;
     R.vw = Math.ceil(W / R.S) + 1; R.vh = Math.ceil(H / R.S) + 1;
     const w = mkCanvas(R.vw, R.vh); R.wc = w.c; R.wx = w.x;
     const l = mkCanvas(R.vw, R.vh); R.lc = l.c; R.lx = l.x;
     R.ctx.imageSmoothingEnabled = false;
     if (G.UI && G.UI.resize) G.UI.resize();
+    R.vis = cel && G.Cel.painel() ? Math.ceil((H - G.Cel.painel() * R.K) / R.S) + 1 : 0; // linhas do mundo que ficam acima do painel de controles
   };
   // ---------- camadas estáticas do mapa ----------
   const GD = () => G.D.GROUND, OD = () => G.D.OBJ;
@@ -66,7 +75,7 @@ const Render = (() => {
   R.layers = function (m) {
     if (m._layers) return m._layers;
     montados.push(m);
-    while (montados.length > 6) { const v = montados.shift(), L = v._layers; v._layers = null; if (L) for (const c of [L.L0, L.L1, L.L2]) c.width = c.height = 1; }
+    while (montados.length > (G.Cel.on ? 3 : 6)) { const v = montados.shift(), L = v._layers; v._layers = null; if (L) for (const c of [L.L0, L.L1, L.L2]) c.width = c.height = 1; }
     const W = m.w * 16, H = m.h * 16;
     const L0 = mkCanvas(W, H), L1 = mkCanvas(W, H), L2 = mkCanvas(W, H);
     const anims = [], lights = [];
@@ -93,7 +102,7 @@ const Render = (() => {
   };
   // ---------- câmera ----------
   R.camFor = function (m, fx, fy) {
-    const vw = R.vw - 1, vh = R.vh - 1, W = m.w * 16, H = m.h * 16;
+    const vw = R.vw - 1, vh = (R.vis || R.vh) - 1, W = m.w * 16, H = m.h * 16;
     let cx = Math.round(fx - vw / 2), cy = Math.round(fy - vh / 2);
     cx = W <= vw ? Math.round((W - vw) / 2) : clamp(cx, 0, W - vw);
     cy = H <= vh ? Math.round((H - vh) / 2) : clamp(cy, 0, H - vh);
@@ -172,6 +181,7 @@ const Render = (() => {
       volcano: { n: 40, c: ['#f77622', '#fee761', '#e43b44'], kind: 'rise' }, ice: { n: 22, c: ['#ffffff', '#c7f6ff'], kind: 'fly' }, sewer: { n: 10, c: ['#8aa86a'], kind: 'dust' }, castle: { n: 6, c: ['#fee761'], kind: 'dust' },
     }[biome];
     if (!cfg) { R.amb.length = 0; return; }
+    if (G.Cel.on) cfg.n = Math.ceil(cfg.n * Math.min(1, (vw * vh) / 130000)); // a mesma quantidade por área da tela
     while (R.amb.length < cfg.n) R.amb.push({ x: cam.x + Math.random() * vw, y: cam.y + Math.random() * vh, ph: Math.random() * 6, c: cfg.c[Math.floor(Math.random() * cfg.c.length)], v: 0.5 + Math.random() });
     if (R.amb.length > cfg.n) R.amb.length = cfg.n;
     const x = R.wx;

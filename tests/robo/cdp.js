@@ -1,8 +1,10 @@
 // navegador de teste (Chrome sem janela) dirigido pelo protocolo de depuração
 const { spawn } = require('child_process'), fs = require('fs'), path = require('path'), http = require('http');
 const SAIDA = process.env.SAIDA || path.join(require('os').tmpdir(), 'eldoria-robo'); fs.mkdirSync(SAIDA, { recursive: true }); // saves, fotos e perfis do navegador ficam fora do projeto
-const PAGINA = require('url').pathToFileURL(path.join(__dirname, '../../index.html')).href;
+const PAGINA = require('url').pathToFileURL(process.env.JOGO || path.join(__dirname, '../../index.html')).href; // JOGO=caminho testa outra cópia
 const CHROME = process.env.CHROME || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((f) => fs.existsSync(f));
+// telas de celular: largura, altura (já sem as barras do navegador) e densidade
+const APARELHOS = { iphone: [390, 664, 3], iphoneDeitado: [844, 340, 3], galaxy: [360, 640, 3], galaxyDeitado: [740, 304, 3], barato: [360, 566, 2], baratoDeitado: [640, 304, 2], pequeno: [320, 504, 2], pequenoDeitado: [568, 260, 2], tablet: [768, 954, 2], tabletDeitado: [1024, 698, 2] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const getJson = (url, method) => new Promise((ok, no) => { const q = http.request(url, { method: method || 'GET' }, (r) => { let s = ''; r.on('data', (d) => (s += d)); r.on('end', () => { try { ok(JSON.parse(s)); } catch (e) { no(e); } }); }); q.on('error', no); q.end(); });
 class Page {
@@ -51,7 +53,10 @@ async function launch(o) {
       const ws = new WebSocket('ws://127.0.0.1:' + o.port + '/devtools/page/' + tid); await new Promise((r) => (ws.onopen = r));
       const pg = new Page(ws, tid, o.port);
       await pg.send('Page.enable'); await pg.send('Runtime.enable');
-      await pg.send('Emulation.setDeviceMetricsOverride', { width: opt.w || o.w, height: opt.h || o.h, deviceScaleFactor: 1, mobile: false });
+      const cel = APARELHOS[opt.celular];
+      if (opt.celular && !cel) throw new Error('aparelho desconhecido: ' + opt.celular + ' (há: ' + Object.keys(APARELHOS).join(', ') + ')');
+      await pg.send('Emulation.setDeviceMetricsOverride', cel ? { width: cel[0], height: cel[1], deviceScaleFactor: cel[2], mobile: true, screenOrientation: { type: cel[0] > cel[1] ? 'landscapePrimary' : 'portraitPrimary', angle: cel[0] > cel[1] ? 90 : 0 } } : { width: opt.w || o.w, height: opt.h || o.h, deviceScaleFactor: 1, mobile: false });
+      if (cel) { await pg.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await pg.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36', platform: 'Linux armv81' }); }
       if (opt.before) await pg.send('Page.addScriptToEvaluateOnNewDocument', { source: opt.before });
       if (url) { await pg.send('Page.navigate', { url }); await sleep(500); }
       return pg;
@@ -59,4 +64,4 @@ async function launch(o) {
     async close() { try { p.kill(); } catch (e) {} await sleep(300); },
   };
 }
-module.exports = { launch, sleep, getJson, SAIDA, PAGINA };
+module.exports = { launch, sleep, getJson, SAIDA, PAGINA, APARELHOS };

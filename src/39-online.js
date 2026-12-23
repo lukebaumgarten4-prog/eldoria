@@ -142,7 +142,7 @@ const On = (() => {
   function fechou() { tFechou = ms(); }
   function abreFala() {
     if (G.TextField.id) return;
-    G.TextField.open('fala', rascunho, { max: Mu().FALA_MAX, filter: Mu().digitando, label: 'Conversar com quem está no mundo', enter: envia, esc: () => { rascunho = ''; fechou(); }, blur: (v) => { rascunho = v; fechou(); } });
+    G.TextField.open('fala', rascunho, { max: Mu().FALA_MAX, filter: Mu().digitando, label: 'Conversar com quem está no mundo', ok: 'Enviar', frase: true, enter: envia, esc: () => { rascunho = ''; fechou(); }, blur: (v) => { rascunho = v; fechou(); } });
   }
   function envia(v) {
     fechou(); rascunho = '';
@@ -175,16 +175,19 @@ const On = (() => {
     const b = Mu().balao.get(pid); if (!b) return;
     const t = (agora() - b.t) / 1000; if (t > 6 || t < 0) return;
     const u = U(), w = Math.min(132, u.tw(b.txt)), ls = G.Font.wrap(b.txt, w), B = { x: Math.round(x), y: Math.round(y), w: w + 10, h: ls.length * 11 + 5, t, ls };
-    B.X = clamp(B.x - (B.w >> 1), B.x > 118 ? 120 : 2, Math.max(2, u.W - B.w - 2)); B.Y = Math.max(2, B.y - B.h - 1);
+    B.X = clamp(B.x - (B.w >> 1), B.x > 118 && !u.toque ? 120 : 2, Math.max(2, u.W - B.w - 2)); B.Y = Math.max(2, B.y - B.h - 1);
     l.push(B);
   }
+  let naTela = []; // os balões do quadro atual (celular: a missão e o ícone de falar dão lugar a eles)
+  const balaoEm = (x, y, w, h) => naTela.some((b) => b.X < x + w && b.X + b.w > x && b.Y < y + h && b.Y + b.h > y);
+  const falando = (pid) => { const b = Mu().balao.get(pid), t = b ? (agora() - b.t) / 1000 : -1; return t >= 0 && t <= 6; };
   function baloes(l) {
-    const u = U(), pos = [];
+    const u = U(), pos = naTela = [];
     for (const b of l.sort((p, q) => p.t - q.t)) {
       for (let i = 0; i < 5; i++) { const q = pos.find((f) => b.X < f.X + f.w + 2 && b.X + b.w + 2 > f.X && b.Y < f.Y + f.h + 2 && b.Y + b.h + 2 > f.Y); if (!q) break; b.Y = q.Y - b.h - 3; }
       if (b.Y >= 2) pos.push(b);
     }
-    for (const b of pos.reverse()) u.alpha(Math.min(1, 6 - b.t), () => {
+    for (const b of pos.slice().reverse()) u.alpha(Math.min(1, 6 - b.t), () => {
       const e = b.Y + b.h, tx = clamp(b.x, b.X + 4, b.X + b.w - 5);
       if (b.y - e > 4) u.rect(tx, e, 1, b.y - e - 1, '#f4ecd8');
       u.rect(b.X + 1, b.Y, b.w - 2, b.h, '#f4ecd8'); u.rect(b.X, b.Y + 1, b.w, b.h - 2, '#f4ecd8'); u.rect(tx - 2, e, 5, 1, '#f4ecd8'); u.rect(tx - 1, e + 1, 3, 1, '#f4ecd8');
@@ -202,7 +205,7 @@ const On = (() => {
     }
     const [x, y] = o.toUI(o.P.px + 8, o.P.py - 11); balao(falas, Net().N.me, x, y - 4);
     baloes(falas);
-    if (o.top && !o.busy && !o.fe && !o.P.moving) { // quem está na minha frente: E conversa
+    if (o.keyCap && o.top && !o.busy && !o.fe && !o.P.moving) { // quem está na minha frente: E conversa
       const [dx, dy] = G.S.World.DIRS[o.P.dir], g = quemEsta([[o.P.x + dx, o.P.y + dy]]), q = g && Mu().outros.get(g.pid);
       if (q) { const [ux, uy] = o.toUI(q.px + 8, q.py - 11); o.keyCap('E', ux - 5, uy - 23); }
     }
@@ -267,6 +270,28 @@ const On = (() => {
     escreve(l, 4, yb - l.length * 11, w, true); conversaW = l.length || fala ? w + 8 : 0;
     painelConvite(34, false);
   }
+  // celular: os cartões do grupo ficam junto com o do herói, no alto; a conversa, logo acima da missão
+  function hudCel(o) {
+    const u = U(), pe = o.base < u.H, fala = G.TextField.id === 'fala'; conversaW = 0;
+    nomes(o); monstros(o);
+    const w = pe ? Math.min(u.W - 8, 250) : Math.floor(u.W * 0.34), l = linhas(w - 8, fala ? 8 : 4, fala ? 0 : 12), yb = pe ? G.SC.explore.fundoCel - 5 : u.H - 112;
+    escreve(l, 4, yb - l.length * 11, w, true);
+    conviteCel(49); return l.length;
+  }
+  function conexaoCel(x, y) {
+    const u = U(), s = Net().situacao(), t = s.ok ? String(Mu().gente.size + 1) : '…';
+    u.alpha(0.8, () => u.rect(x, y, 26, 13, '#120d1a')); u.rect(x + 4, y + 4, 5, 5, s.c); u.text(t, x + 13, y + 2, s.ok ? u.C.ink2 : s.c);
+  }
+  // convite para o grupo com botões do tamanho do dedo
+  function conviteCel(y) {
+    const c = Mu().convite(); if (!c) return 0;
+    const u = U(), w = Math.min(u.W - 12, 240), x = Math.round((u.W - w) / 2), l = G.Font.wrap(c.n + ' convidou você para o grupo', w - 16), f = Math.max(0, Math.ceil(45 - (agora() - c.t) / 1000)), h = l.length * 11 + 38, m = Math.floor((w - 18) / 2);
+    u.panel(x, y, w, h);
+    l.forEach((s, i) => u.text(s, u.W / 2, y + 7 + i * 11, COR.grupo, { align: 'center' }));
+    if (u.btn(x + 7, y + h - 31, m, 25, 'Aceitar (' + f + ')', { col: '#1f5a4a' })) aceita(c.pid);
+    if (u.btn(x + 11 + m, y + h - 31, m, 25, 'Recusar')) Mu().recusar(c.pid);
+    return h + 3;
+  }
   // batalha: conversa no canto de cima, à direita (os menus ficam embaixo)
   function hudLuta() {
     const u = U(), fala = G.TextField.id === 'fala', w = Math.min(190, Math.floor(u.W * 0.3)), x = u.W - w - 4;
@@ -274,6 +299,13 @@ const On = (() => {
     else if (u.btn(u.W - 66, 4, 62, 15, 'Conversar', { tip: 'Enter também abre a conversa' })) abreFala();
     escreve(linhas(w - 8, 5, fala ? 0 : 12), x, 25, w, true);
     painelConvite(50, true);
+  }
+
+  function hudLutaCel(pe, coberto) {
+    const u = U(), fala = G.TextField.id === 'fala', w = pe ? Math.floor(u.W * 0.7) : Math.min(190, Math.floor(u.W * 0.3));
+    G.Kit.icone(u.W - 41, 3, 38, 23, 'fala', 'Chat', { sel: fala, fundo: true }); if (!coberto) G.Cel.poeDireto({ x: u.W - 43, y: 0, w: 43, h: 28, fn: abreFala });
+    escreve(linhas(w - 8, fala ? 7 : 4, fala ? 0 : 10), pe ? 4 : u.W - w - 4, 46, w, true);
+    if (!coberto) conviteCel(48);
   }
 
   // ------------------------------------------------------------ convidar pelo Claude
@@ -284,6 +316,7 @@ const On = (() => {
     partilha = { set: () => null };
     Promise.resolve(c.use('ui')).then((ui) => ui && ui.share({ change: (s) => { cartaz = s; } })).then((k) => { if (k) partilha = k; }).catch(() => {});
   }
+  const temPartilha = () => !!cartaz && cartaz.action !== 'export';
   function botaoPartilha(x, y, w, h) {
     const s = cartaz; if (!s || s.action === 'export') return false;
     const copia = s.action === 'copy';
@@ -311,7 +344,7 @@ const On = (() => {
 
   return {
     COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, ocupado, noMapa, novoDia, estatua, quemEsta, pessoa, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
-    abreFala, escFala, linhas, escreve, corFala, conexao, hud, hudLuta, mmss, horas, procuraPartilha, botaoPartilha,
+    abreFala, escFala, linhas, escreve, corFala, conexao, hud, hudCel, balaoEm, falando, conexaoCel, conviteCel, hudLuta, hudLutaCel, mmss, horas, procuraPartilha, temPartilha, botaoPartilha,
     get aba() { return aba; }, herda(a) { if (/^[a-z0-9]{4,12}$/.test(a)) aba = a; }, // a página recarregou sozinha: continua sendo a mesma aba
     get rascunho() { return rascunho; }, get perdeu() { const t = perdeu; perdeu = ''; return t; },
   };

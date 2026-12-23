@@ -25,8 +25,9 @@ DL.enter = function (arg) {
   R = G.S.Script.run(arg.cmds, arg.ctx || {}, () => { ended = true; });
   setup();
 };
+let desde = 0; // celular: quando a conversa atual apareceu, para um toque apressado não escolher a resposta sem querer
 function setup() {
-  cur = R.wait; shown = 0; sel = 0; checkTxt = null;
+  cur = R.wait; shown = 0; sel = 0; checkTxt = null; desde = G.time;
   if (!cur || ended) return;
   if (cur.t === 'say') { const sp = speaker(cur.who, R.ctx); cur.sp = sp; lastSay = cur; G.A.sfx('blip'); }
   if (cur.t === 'choice') { sel = 0; while (cur.opts[sel] && cur.opts[sel].dis) sel++; }
@@ -83,8 +84,44 @@ function close() {
 DL.atual = () => (ended || child ? null : cur);
 DL.pula = () => { if (cur && cur.t === 'say') shown = cur.text.length; };
 DL.topo = () => G.UI.H - 78 - (cur && !child && cur.t === 'choice' ? cur.opts.length * 14 + 14 : cur && !child && cur.sp && cur.sp.name ? 8 : 0);
+// celular: caixa do tamanho do texto, tocar em qualquer lugar continua e as respostas são botões
+function drawCel() {
+  const U = G.UI, C = U.C, sayW = cur.t === 'say' ? cur : cur.t === 'choice' ? lastSay : null;
+  if (cur.t !== 'say' && cur.t !== 'check' && cur.t !== 'choice') return;
+  const w = Math.min(U.W - 6, 460), x = Math.round((U.W - w) / 2), sp = sayW ? sayW.sp : null, cara = !!(sp && (sp.look || sp.mon)), tx = x + (cara ? 64 : 11), tw = x + w - 12 - tx;
+  const txt = cur.t === 'check' ? checkTxt : sayW ? sayW.text : '', todas = txt ? G.Font.wrap(txt, tw) : [], h = Math.max(cara ? 66 : 46, todas.length * 12 + 26), y = U.H - h - 4;
+  let clicou = -1;
+  if (cur.t === 'choice') {
+    const cedo = G.time - desde < 0.35, cols = U.W > U.H && cur.opts.length > 3 ? 2 : 1, cw = Math.floor((w - (cols - 1) * 3) / cols), l = cur.opts.map((o) => G.Font.wrap(o.label, cw - 20)), hs = l.map((q) => Math.max(25, q.length * 11 + 13));
+    if (cols === 2) for (let i = 0; i + 1 < hs.length; i += 2) hs[i] = hs[i + 1] = Math.max(hs[i], hs[i + 1]);
+    let tot = 0; for (let i = 0; i < hs.length; i += cols) tot += hs[i] + 3;
+    const cabe = y - 12, ah = Math.min(tot, cabe), ay = y - 9 - ah, off = tot > ah ? U.scroll('respostas', x, ay, w, ah, tot) : 0;
+    U.alpha(0.35, () => U.rect(0, 0, U.W, U.H, '#0a0710'));
+    U.clip(x, ay, w, ah, () => {
+      let oy = ay - off;
+      cur.opts.forEach((o, i) => {
+        const ox = x + (i % cols) * (cw + 3);
+        if (U.btn(ox, oy, cw, hs[i], '', { dis: o.dis, fundo: cedo })) clicou = i;
+        l[i].forEach((s, j) => U.text(s, ox + 10, oy + Math.floor((hs[i] - l[i].length * 11) / 2) + 1 + j * 11, o.dis ? C.mute : C.ink));
+        if (i % cols === cols - 1 || i === cur.opts.length - 1) oy += hs[i] + 3;
+      });
+    });
+  }
+  U.panel(x, y, w, h);
+  if (cara) { if (sp.mon) U.retratoMon(sp.mon, x + 9, y + 9, 1.5); else U.portrait(sp.look, x + 9, y + 9, 1.5); }
+  if (sp && sp.name) { const nw = U.tw(sp.name) + 12; U.rect(tx - 2, y - 7, nw, 13, '#0f0b14'); U.rect(tx - 1, y - 6, nw - 2, 11, '#5c4326'); U.text(sp.name, tx + 4, y - 5, C.gold2); }
+  const falando = cur.t === 'say' && shown < txt.length; let resta = falando ? Math.floor(shown) : 1e9;
+  // as linhas são quebradas com o texto inteiro, para as palavras não pularem de linha enquanto aparecem
+  todas.forEach((s, i) => { if (resta > 0) U.text(s.slice(0, resta), tx, y + 11 + i * 12, cur.t === 'check' ? (cur.res.ok ? C.good : C.bad) : sp && sp.name ? C.ink : '#d8cfe6'); resta -= s.length + 1; });
+  if (!falando && cur.t !== 'choice' && Math.floor(blink * 3) % 2 === 0) { const a = x + w - 17, b = y + h - 13; U.rect(a, b, 9, 2, C.gold); U.rect(a + 1, b + 2, 7, 2, C.gold); U.rect(a + 2, b + 4, 5, 2, C.gold); U.rect(a + 3, b + 6, 3, 1, C.gold); }
+  if (clicou >= 0) { G.A.sfx('confirm'); G.Cel.vibra(8); advance(clicou); return; }
+  if (cur.t === 'choice' || !U.mpress || U.consumed) return;
+  U.consumed = true;
+  if (falando) shown = txt.length; else { G.A.sfx('click'); advance(); }
+}
 DL.draw = function () {
   if (!cur || child) return;
+  if (G.UI.toque) { drawCel(); return; }
   const U = G.UI;
   const w = Math.min(U.W - 16, 460), h = 70, x = Math.round(U.W / 2 - w / 2), y = U.H - h - 8;
   if (cur.t === 'say' || cur.t === 'check' || cur.t === 'choice') {

@@ -8,9 +8,10 @@ let t = 0, bg = null, bgKey = '', tS = 3, tw = 320, th = 180, hx = 198, view = '
 G.R.aoPerder(() => { bgKey = ''; });
 function buildBg() {
   const R = G.Render, U = G.UI, un = (v) => v * U.k / tS;   // un: da medida da interface para a medida do cenário
-  tS = Math.max(2, Math.round(R.H / 180)); tw = Math.ceil(R.W / tS); th = Math.ceil(R.H / tS);
+  const cel = U.toque, pe = cel && U.H > U.W;
+  tS = pe ? Math.max(1, Math.round(R.W / 125)) : cel ? Math.max(1, Math.round(R.H / 130)) : Math.max(2, Math.round(R.H / 180)); tw = Math.ceil(R.W / tS); th = Math.ceil(R.H / tS);
   const key = tw + 'x' + th + 'x' + U.W + 'x' + U.H; if (bgKey === key) return; bgKey = key;
-  hx = Math.max(Math.round(tw * 0.62), Math.ceil(un(U.W / 2 + 80)) + 14);   // o herói fica sempre ao lado dos botões, nunca atrás
+  hx = cel ? Math.round(tw * (pe ? 0.5 : 0.36)) : Math.max(Math.round(tw * 0.62), Math.ceil(un(U.W / 2 + 80)) + 14);   // o herói fica sempre ao lado dos botões, nunca atrás
   const { c, x } = G.R.mkCanvas(tw, th);
   const g = x.createLinearGradient(0, 0, 0, th); g.addColorStop(0, '#0b0716'); g.addColorStop(0.45, '#2b1636'); g.addColorStop(0.7, '#5a2a4a'); g.addColorStop(1, '#1a1423');
   x.fillStyle = g; x.fillRect(0, 0, tw, th);
@@ -36,11 +37,43 @@ function buildBg() {
   x.fillStyle = '#0d0812'; x.beginPath(); x.ellipse(hx, th * 1.02, tw * 0.3, th * 0.17, 0, 0, 7); x.fill();
   bg = c;
   // nenhuma estrela atrás do título: um pontinho em cima de uma letra parece acento
-  const tit = [un(U.W / 2 - 108), un(U.H * 0.14 - 6), un(U.W / 2 + 108), un(U.H * 0.14 + 76)];
+  const mt = un(cel && !pe ? U.W * 0.29 : U.W / 2), tit = [mt - un(108), un(U.H * (cel ? 0.1 : 0.14) - 6), mt + un(108), un(U.H * 0.14 + 76)];
   stars = []; while (stars.length < 90) { const s = { x: Math.random() * tw, y: Math.random() * th * 0.55, p: Math.random() * 6, b: Math.random() < 0.15 }; if (s.x < tit[0] || s.x > tit[2] || s.y < tit[1] || s.y > tit[3]) stars.push(s); }
   flies = []; for (let i = 0; i < 18; i++) flies.push({ x: Math.random() * tw, y: th * (0.7 + Math.random() * 0.25), p: Math.random() * 6 });
 }
-TI.enter = function () { view = 'main'; G.A.music('title'); G.inBattle = false; t = 0; G.On.vigia(); };
+// celular: em pé, um botão embaixo do outro; deitado, o título de um lado e os botões do outro
+let cfgAba = 'cfg', temSalvo = false, tSalvo = -9;
+function tituloCel() {
+  const U = G.UI, K = G.Kit, C = U.C, pe = U.H > U.W, mv = G.On.movimento();
+  if (G.time - tSalvo > 2 || G.time < tSalvo) { tSalvo = G.time; temSalvo = G.S.Save.any(); } // ler os salvamentos a cada quadro pesaria no celular
+  const has = temSalvo;
+  if (view !== 'main') {
+    const q = K.janela('Configurações'); if (q.fecha) { view = 'main'; return; }
+    const r = K.faixas(q.x, q.y, q.w, 24, [['cfg', 'Ajustes'], ['como', 'Como jogar']], cfgAba); if (r) cfgAba = r;
+    U.panel(q.x, q.y + 27, q.w, q.h - 27, 'inset');
+    (cfgAba === 'cfg' ? G.ajustesCel : G.comoJogar)('tit' + cfgAba, q.x + 3, q.y + 29, q.w - 6, q.h - 31, true);
+    return;
+  }
+  const cx = pe ? U.W / 2 : Math.round(U.W * 0.29), s = Math.min(5, Math.floor((pe ? U.W - 10 : U.W * 0.54) / U.tw('ELDORIA'))), ty = Math.round(U.H * (pe ? 0.1 : 0.14));
+  U.text('ELDORIA', cx, ty, '#feae34', { s, align: 'center', shc: '#3e2731' });
+  U.text('Os Selos do Vazio', cx, ty + s * 10 + 3, '#f4ecd8', { s: U.W * (pe ? 1 : 0.54) >= U.tw('Os Selos do Vazio') * 2 + 8 ? 2 : 1, align: 'center' });
+  const bw = pe ? Math.min(U.W - 36, 210) : Math.min(210, Math.floor(U.W * 0.38)), bx = pe ? Math.round((U.W - bw) / 2) : Math.round(U.W * 0.78 - bw / 2), convite = G.On.temPartilha(), n = convite ? 5 : 4, extra = mv ? 11 : 0;
+  const bh = clamp(Math.floor((pe ? U.H * (U.H < 370 ? 0.38 : 0.42) : U.H - 40) / n) - 4, 24, 31), alto = n * (bh + 4) + extra; let y = pe ? Math.round(U.H * 0.34) : Math.round((U.H - alto) / 2);
+  if (U.btn(bx, y, bw, bh, 'Novo jogo', { icon: 'star', sel: !has })) { G.A.unlock(); G.A.music('title'); G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.create)); }
+  y += bh + 4;
+  if (U.btn(bx, y, bw, bh, 'Continuar', { icon: 'save', dis: !has, sel: has })) { G.A.unlock(); G.scene.push(G.SC.saveui, { mode: 'load', title: 'Continuar' }); }
+  y += bh + 4;
+  if (U.btn(bx, y, bw, bh, 'Jogar online', { icon: 'party' })) { G.A.unlock(); G.scene.replace(G.SC.online); }
+  y += bh + 4;
+  if (mv) { const w = U.tw(mv.t) + 9, x = Math.round(bx + (bw - w) / 2); U.rect(x, y + 2, 5, 5, mv.c); U.text(mv.t, x + 9, y, C.ink2); y += extra; }
+  if (U.btn(bx, y, bw, bh, 'Configurações', { icon: 'gear' })) { G.A.unlock(); view = 'cfg'; }
+  y += bh + 4;
+  if (convite) G.On.botaoPartilha(bx, y, bw, bh);
+  if (pe) U.text('Um RPG original com regras inspiradas em D&D', U.W / 2, U.H - 24, C.ink2, { align: 'center' });
+  U.text('versão ' + String(G.BUILD || 'dev').slice(0, 6), pe ? U.W / 2 : 6, U.H - 13, C.mute, { align: pe ? 'center' : 'left' });
+}
+TI.inicio = () => view === 'main';
+TI.enter = function () { view = 'main'; tSalvo = -9; G.A.music('title'); G.inBattle = false; t = 0; G.On.vigia(); };
 TI.update = function (dt) { t += dt; if (G.Input.p('Escape') && view !== 'main') view = 'main'; };
 TI.draw = function () {
   buildBg();
@@ -62,11 +95,12 @@ TI.draw = function () {
   R.ctx.imageSmoothingEnabled = false;
   R.ctx.drawImage(R.wc, 0, 0, tw, th, 0, 0, tw * tS, th * tS);
   const U = G.UI;
+  if (U.toque) { tituloCel(); return; }
   const ty = Math.round(U.H * 0.14);
   U.text('ELDORIA', U.W / 2, ty, '#feae34', { s: 5, align: 'center', shc: '#3e2731' });
   U.text('Os Selos do Vazio', U.W / 2, ty + 52, '#f4ecd8', { s: 2, align: 'center' });
   const bx = Math.round(U.W / 2 - 80);
-  let y = Math.round(U.H * 0.5);
+  let y = Math.round(U.H * 0.5), livre = true;
   if (view === 'main') {
     const has = G.S.Save.any();
     if (U.btn(bx, y, 160, 22, 'Novo jogo', { icon: 'star' })) { G.A.unlock(); G.A.music('title'); G.Render.startTrans('fade', 0.6, () => G.scene.replace(G.SC.create)); }
@@ -78,14 +112,15 @@ TI.draw = function () {
     y += 28;
     if (U.btn(bx, y, 160, 22, 'Configurações', { icon: 'gear' })) { G.A.unlock(); view = 'cfg'; }
   } else {
-    const w = Math.min(U.W - 20, 330), px = Math.round(U.W / 2 - w / 2);
-    U.panel(px, y - 8, w, 150);
+    const w = Math.min(U.W - 20, 330), px = Math.round(U.W / 2 - w / 2), h = 28 + G.linhasAjustes() * 20;
+    y = Math.min(y, U.H - 10 - h); livre = y + h < U.H - 24;
+    U.panel(px, y - 8, w, h);
     U.text('Configurações', U.W / 2, y - 2, U.C.gold, { align: 'center' });
     G.drawSettings(px + 12, y + 14, w - 24);
-    if (U.btn(Math.round(U.W / 2 - 40), y + 118, 80, 18, 'Voltar')) view = 'main';
+    if (U.btn(px + w - 60, y - 5, 54, 15, 'Voltar')) view = 'main';
   }
   if (view === 'main') G.On.botaoPartilha(U.W - 122, 6, 116, 17);
-  U.text('Exploração: W A S D · E interagir · F lutar · Esc menu     Batalha: mouse', U.W / 2, U.H - 26, U.C.ink2, { align: 'center' });
+  if (livre) U.text('Exploração: W A S D · E interagir · F lutar · Esc menu     Batalha: mouse', U.W / 2, U.H - 26, U.C.ink2, { align: 'center' });
   U.text('Um RPG original em pixel art com regras inspiradas em D&D', U.W / 2, U.H - 14, U.C.mute, { align: 'center' });
   if (U.W > 480) U.text('versão ' + String(G.BUILD || 'dev').slice(0, 6), 6, U.H - 14, U.C.mute); // para comparar com quem vai jogar junto
 };

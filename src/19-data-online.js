@@ -325,13 +325,13 @@ D.on_brunna = [
 ];
 D.on_iuna = [
   say('on_iuna', 'Um eco pode seguir outro caminho. É essa a graça de ser um eco.'),
-  ch(['Quero redistribuir pontos.', [['ui', 'trainer']]], ['Como eu fico mais forte?', [say('on_iuna', 'Cada nível dá pontos de atributo e de habilidade. Gaste os dois no menu, com Esc.'), say('on_iuna', 'Na masmorra, use primeiro o que atordoa ou prende. Monstro parado não morde.')]], ['Até logo.', [END]]),
+  ch(['Quero redistribuir pontos.', [['ui', 'trainer']]], ['Como eu fico mais forte?', [say('on_iuna', 'Cada nível dá pontos de atributo e de habilidade. Gaste os dois no menu{t:~, com Esc}.'), say('on_iuna', 'Na masmorra, use primeiro o que atordoa ou prende. Monstro parado não morde.')]], ['Até logo.', [END]]),
 ];
 D.on_penha = [
   say('on_penha', 'Anoto quem chega e quem desce. A Fenda gosta de apagar nomes, e eu gosto de escrevê-los.'),
   ch(
-    ['Como luto junto com alguém?', [say('on_penha', 'Chegue perto de um monstro que já está em batalha e aperte F: você entra na mesma luta. Até quatro heróis cabem nela.'), say('on_penha', 'Quem está no mesmo grupo e por perto entra sozinho. Para convidar, olhe para a pessoa e aperte E.')]],
-    ['Como converso?', [say('on_penha', 'Aperte Enter, escreva e aperte Enter de novo. Tab mostra quem está no mundo.')]],
+    ['Como luto junto com alguém?', [say('on_penha', 'Chegue perto de um monstro que já está em batalha e {t:toque em Ajudar~aperte F}: você entra na mesma luta. Até quatro heróis cabem nela.'), say('on_penha', 'Quem está no mesmo grupo e por perto entra sozinho. Para convidar, {t:toque na pessoa~olhe para a pessoa e aperte E}.')]],
+    ['Como converso?', [say('on_penha', '{t:Toque em Chat, escreva e envie. Quem está no mundo aparece no menu, na aba Online.~Aperte Enter, escreva e aperte Enter de novo. Tab mostra quem está no mundo.}')]],
     ['O que muda a cada dia?', [say('on_penha', 'Às seis da manhã, horário de Brasília, as masmorras se refazem, os baús enchem e os prêmios dos chefes voltam.'), say('on_penha', 'Os andares de um dia são iguais para todos. Quem descer primeiro pode avisar os outros.')]],
     ['E se eu cair em batalha?', [say('on_penha', 'Você acorda aqui, com a vida cheia e um pouco menos de ouro. Um décimo, no máximo.')]],
     ['Até logo.', [END]]),

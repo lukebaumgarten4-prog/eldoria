@@ -1,4 +1,4 @@
-// roda dentro da página: um jogador automático que usa as mesmas teclas de quem joga
+// roda dentro da página: um jogador automático que usa as mesmas teclas (ou, no celular, os mesmos toques) de quem joga
 window.ROBO = (() => {
   const DIRS = [[0, 1], [-1, 0], [1, 0], [0, -1]], KEY = ['KeyS', 'KeyA', 'KeyD', 'KeyW'];
   const EX = () => G.SC.explore, W = () => G.st.world, cond = (c) => Array.isArray(c) ? c.every(cond) : typeof c === 'string' && c.startsWith('js:') ? !!eval(c.slice(3)) : G.S.Script.cond(c);
@@ -6,9 +6,25 @@ window.ROBO = (() => {
   const L = (...a) => S.log.push(a.join(' '));
   let soltar = [];
   const kd = (c) => dispatchEvent(new KeyboardEvent('keydown', { code: c, key: c, cancelable: true })), ku = (c) => dispatchEvent(new KeyboardEvent('keyup', { code: c }));
-  const toca = (c) => { kd(c); soltar.push(c); };
-  const solta = () => { for (const k of KEY) if (G.Input.keys[k]) ku(k); };
-  const segura = (d) => { KEY.forEach((k, i) => { if (i !== d && G.Input.keys[k]) ku(k); }); if (!G.Input.keys[KEY[d]]) kd(KEY[d]); };
+  // ---------- com o dedo: eventos de toque de verdade, nos lugares em que os botões foram desenhados ----------
+  const CEL = () => G.Cel.on;
+  function dedo(tipo, id, ux, uy) { // ux, uy em pontos da interface
+    const cv = G.Render.cv, r = cv.getBoundingClientRect(), k = (G.UI.k * r.width) / cv.width, t = new Touch({ identifier: id, target: cv, clientX: r.left + ux * k, clientY: r.top + uy * k }), l = /end|cancel/.test(tipo) ? [] : [t];
+    cv.dispatchEvent(new TouchEvent(tipo, { bubbles: true, cancelable: true, changedTouches: [t], touches: l, targetTouches: l }));
+  }
+  const dedada = (x, y) => { dedo('touchstart', 1, x, y); dedo('touchend', 1, x, y); }, noMeio = (b) => dedada(b[1] + b[3] / 2, b[2] + b[4] / 2);
+  let rumo = -1, preso = false;
+  function empurra(d) { const z = G.Cel.zona; if (!z) return false; if (!G.Cel.joy) { dedo('touchstart', 7, z.cx, z.cy); rumo = -1; } if (rumo !== d) { dedo('touchmove', 7, z.cx + DIRS[d][0] * z.r * 0.8, z.cy + DIRS[d][1] * z.r * 0.8); rumo = d; } return true; }
+  function tocaCel(c) {
+    soltar.push('dedo'); const t = G.scene.top, u = G.UI;
+    if (t === EX()) { const b = G.Cel.botoes.find((q) => q.tecla === c); if (b) dedada(b.x + b.w / 2, b.y + b.h / 2); return; }
+    if (t === G.SC.dialog) { if (!/^Digit/.test(c)) dedada(u.W / 2, u.H - 20); else { const b = btnsA.filter((q) => q[0] === '')[c[5] - 1]; if (b) noMeio(b); } return; }
+    if (t === G.SC.ending) { if (!preso) { preso = true; dedo('touchstart', 3, u.W / 2, u.H / 3); } return; }
+    if (c === 'Escape') { const b = btnsA.find((q) => q[0] === '' && q[4] === 23 && (q[3] === 32 || q[1] === 1)); if (b) noMeio(b); } // o × das janelas ou a seta de voltar
+  }
+  const toca = (c) => { if (CEL()) { tocaCel(c); return; } kd(c); soltar.push(c); };
+  const solta = () => { if (CEL()) { if (G.Cel.joy) dedo('touchcancel', 7, 0, 0); rumo = -1; return; } for (const k of KEY) if (G.Input.keys[k]) ku(k); };
+  const segura = (d) => { if (CEL()) { empurra(d); return; } KEY.forEach((k, i) => { if (i !== d && G.Input.keys[k]) ku(k); }); if (!G.Input.keys[KEY[d]]) kd(KEY[d]); };
   // ---------- mapas ----------
   const SOLART = ['boulder', 'book', 'seal', 'cracked', 'thorns', 'rubble', 'crystal', 'portal', 'base', 'jaula', 'nevoa', 'gelo', 'ouro', 'coroa', 'trono'];
   function entes(id) {
@@ -121,11 +137,12 @@ window.ROBO = (() => {
     }; } });
   }
   let btns = [], btnsA = [];
-  function ligaBotoes() { const o = G.UI.btn, b0 = G.UI.begin; G.UI.btn = function (x, y, w, h, l, op) { btns.push([String(l), x, y, w, h, !!(op && op.dis)]); return o.apply(this, arguments); }; G.UI.begin = function () { if (btns.length) btnsA = btns; btns = []; return b0.apply(this, arguments); }; }
-  function clica(rot) { const b = btnsA.find((q) => q[0].includes(rot) && !q[5]); if (!b) return false; S.dz = 4; const cv = G.Render.cv, r = cv.getBoundingClientRect(), k = G.UI.k, X = r.left + (b[1] + b[3] / 2) * k * r.width / cv.width, Y = r.top + (b[2] + b[4] / 2) * k * r.height / cv.height; const o = { clientX: X, clientY: Y, button: 0, bubbles: true }; dispatchEvent(new MouseEvent('mousemove', o)); cv.dispatchEvent(new MouseEvent('mousedown', o)); cv.dispatchEvent(new MouseEvent('mouseup', o)); return true; }
+  function ligaBotoes() { const o = G.UI.btn, b0 = G.UI.begin; G.UI.btn = function (x, y, w, h, l, op) { if (!G.UI.atras) btns.push([String(l), x, y, w, h, !!(op && op.dis)]); return o.apply(this, arguments); }; G.UI.begin = function () { if (btns.length) btnsA = btns; btns = []; return b0.apply(this, arguments); }; }
+  function clica(rot) { const b = btnsA.find((q) => q[0].includes(rot) && !q[5]); if (!b) return false; S.dz = 4; if (CEL()) { if (preso) { preso = false; dedo('touchcancel', 3, 0, 0); } noMeio(b); return true; } const cv = G.Render.cv, r = cv.getBoundingClientRect(), k = G.UI.k, X = r.left + (b[1] + b[3] / 2) * k * r.width / cv.width, Y = r.top + (b[2] + b[4] / 2) * k * r.height / cv.height; const o = { clientX: X, clientY: Y, button: 0, bubbles: true }; dispatchEvent(new MouseEvent('mousemove', o)); cv.dispatchEvent(new MouseEvent('mousedown', o)); cv.dispatchEvent(new MouseEvent('mouseup', o)); return true; }
   // ---------- conversa ----------
   function dialogo() {
     const c = G.SC.dialog.atual && G.SC.dialog.atual(); if (!c) return;
+    if (CEL() && c.t === 'choice') { if (S.dlg !== c) { S.dlg = c; S.dlgT = G.time; } if (G.time - S.dlgT < 0.5) return; } // as respostas demoram um instante para aceitar o toque
     if (c.t === 'choice') {
       const ops = c.opts.map((o, i) => [o.label, i, o.dis]).filter((o) => !o[2]); let k = -1; const esc = (S.passo && S.passo.esc) || [];
       if (typeof esc[0] === 'number') { const n = esc.shift(); if (c.opts[n] && !c.opts[n].dis) k = n; else L('   (opção ' + n + ' indisponível: ' + ops.map((o) => o[0].slice(0, 30)).join(' | ') + ')'); }
@@ -151,7 +168,7 @@ window.ROBO = (() => {
     if (!P.moving) { const e = EX().ents().find((q) => q.vis && q.t === 'enemy' && q.x === px + DIRS[d][0] && q.y === py + DIRS[d][1]); if (e) { solta(); toca('KeyF'); return; } }
     segura(d);
   }
-  function vira(d) { const P = EX().player(); if (P.dir === d) return true; if (!P.moving && !G.Input.keys[KEY[d]]) { kd(KEY[d]); soltar.push(KEY[d]); } return false; }
+  function vira(d) { const P = EX().player(); if (P.dir === d) return true; if (CEL()) { if (!P.moving && !G.Cel.joy && empurra(d)) { dedo('touchend', 7, 0, 0); rumo = -1; soltar.push('dedo'); } return false; } if (!P.moving && !G.Input.keys[KEY[d]]) { kd(KEY[d]); soltar.push(KEY[d]); } return false; }
   const perto = () => { let b = null, bd = 99; const P = EX().player(); for (const e of EX().ents()) if (e.vis && e.t === 'enemy' && !S.evita[e.id]) { const d = Math.max(Math.abs(e.x - P.x), Math.abs(e.y - P.y)); if (d <= 1 + (e.s.escala || 1) && d < bd) { bd = d; b = e; } } return b; };
   const nivelInimigo = (e) => Math.max(...e.s.group.map((g) => g[1]));
   // ---------- passos ----------
@@ -238,7 +255,7 @@ window.ROBO = (() => {
     if (naLuta) naLuta = false;
     if (t === G.SC.gameover) { const k = (S.passo && S.passo.nome) || '?'; S.derrotas[S.atual] = (S.derrotas[S.atual] || 0) + 1; L('☠ derrota em ' + k + ' para ' + S.atual + ' (nv ' + G.st.hero.lvl + ')'); G.S.Save.load('auto'); G.scene.replace(G.SC.explore); larga(); G.S.Party.restAll(); if (S.derrotas[S.atual] >= 3) { S.barrou.push(S.atual); S.forca = 1; } return; }
     if (t === G.SC.dialog) { solta(); if (S.t % 2 === 0) dialogo(); return; }
-    if (t === G.SC.ending) { S.fim = 1; solta(); toca('Space'); if (S.t % 7 === 0) { const b = btnsA.some((q) => q[0] === 'Continuar explorando'); if (b) { S.viuFim = 1; clica('Continuar explorando'); } } return; }
+    if (t === G.SC.ending) { S.fim = 1; solta(); toca('Space'); if (S.t % 7 === 0) { const b = btnsA.some((q) => q[0].startsWith('Continuar')); if (b) { S.viuFim = 1; clica('Continuar'); } } return; }
     if (t !== EX()) { solta(); if (t === G.SC.saveui) S.salvou = 1; if (S.t % 6 === 0) toca('Escape'); return; }
     if (!EX().livre()) { solta(); return; } S.vistas = {};
     if (S.passo && S.passo.pausa > 0) { S.passo.pausa--; return; }
@@ -251,7 +268,7 @@ window.ROBO = (() => {
   function liga() {
     vt = performance.now() + 1000; ligaBatalha(); ligaBotoes();
     // só desenha a exploração de vez em quando (o resto do quadro roda igual)
-    for (const sc of [G.SC.explore, G.SC.dialog]) { const o = sc.draw; let k = 0; sc.draw = function () { if (k++ % 50 === 0 || S.foto) return o.apply(this, arguments); }; }
+    for (const sc of [G.SC.explore, G.SC.dialog]) { const o = sc.draw; let k = 0; sc.draw = function (dt, top) { if (k++ % 50 === 0 || S.foto || (CEL() && sc !== G.SC.explore)) return o.apply(this, arguments); if (CEL()) EX().controles(top); }; } // no celular os botões têm de estar na tela para serem tocados
     const bd = G.SC.battle.draw; let kb = 0; G.SC.battle.draw = function () { if (kb++ % 5 === 0 || S.dz > 0) { S.dz = Math.max(0, (S.dz || 0) - 1); return bd.apply(this, arguments); } };
     window.__motor = 1;
     const laco = () => { if (window.__motor) roda(45); setTimeout(laco, 0); }; laco();

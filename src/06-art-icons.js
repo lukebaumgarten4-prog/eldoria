@@ -118,6 +118,11 @@ const Icons = (() => {
     swords(x) { line(x, 2, 10, 10, 2, S); line(x, 10, 10, 2, 2, S2); px(x, 1, 11, Au); px(x, 11, 11, Au); },
     exit(x) { rect(x, 2, 1, 6, 10, '#8f563b'); px(x, 6, 6, Au); line(x, 8, 6, 11, 6, '#e43b44'); px(x, 10, 5, '#e43b44'); px(x, 10, 7, '#e43b44'); },
     pick(x) { line(x, 2, 10, 8, 4, W); line(x, 4, 1, 11, 8, S2); },
+    fala(x) { rect(x, 1, 2, 10, 6, '#f4ecd8'); rect(x, 2, 1, 8, 8, '#f4ecd8'); px(x, 3, 9, '#f4ecd8'); px(x, 3, 10, '#f4ecd8'); px(x, 4, 9, '#f4ecd8'); for (const a of [3, 5, 8]) rect(x, a, 4, 1, 2, '#5c4326'); },
+    porta(x) { rect(x, 2, 1, 8, 10, '#5e3a24'); rect(x, 3, 2, 6, 9, '#b86f50'); vline(x, 6, 2, 10, '#8f563b'); px(x, 8, 6, Au); rect(x, 1, 10, 10, 1, S2); },
+    bau(x) { rect(x, 1, 3, 10, 8, '#8f563b'); rect(x, 1, 3, 10, 3, '#b86f50'); hline(x, 1, 10, 6, Au); rect(x, 5, 5, 2, 3, '#fee761'); vline(x, 3, 3, 10, Au2); vline(x, 8, 3, 10, Au2); },
+    menu(x) { for (const a of [2, 5, 8]) { rect(x, 1, a, 10, 2, S); hline(x, 1, 10, a + 1, S2); } },
+    placa(x) { rect(x, 1, 1, 10, 6, '#b86f50'); hline(x, 1, 10, 1, '#e4a672'); hline(x, 3, 8, 3, '#5e3a24'); hline(x, 3, 7, 5, '#5e3a24'); rect(x, 5, 7, 2, 4, '#8f563b'); },
     obelisk(x) { rect(x, 4, 2, 4, 9, '#8a93a8'); px(x, 5, 1, '#8a93a8'); px(x, 6, 1, '#8a93a8'); rect(x, 5, 4, 2, 2, '#2ce8f5'); },
   };
   function potion(x, c) { rect(x, 5, 1, 2, 2, '#c9a86a'); rect(x, 4, 3, 4, 1, '#c0cbdc'); disc(x, 6, 7, 3, '#c0cbdc'); disc(x, 6, 7, 2, c); hline(x, 4, 8, 6, shade(c, 0.3)); px(x, 5, 6, '#fff'); }

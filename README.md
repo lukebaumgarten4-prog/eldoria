@@ -6,17 +6,18 @@
 
 **RPG em pixel art com 12 classes, história completa e um mundo online para explorar masmorras com os amigos.**
 
-Roda no navegador, sem instalar nada e sem criar conta.
+Roda no navegador do computador e do celular, sem instalar nada e sem criar conta.
 
 <a href="https://lukebaumgarten4-prog.github.io/eldoria/"><img src="imagens/jogar.png" alt="Jogar agora" width="352"></a>
 
 ![Feito com JavaScript puro](https://img.shields.io/badge/feito%20com-JavaScript%20puro-f2b632)
 ![Dependências: nenhuma](https://img.shields.io/badge/depend%C3%AAncias-nenhuma-3e8948)
 ![Classes: 12](https://img.shields.io/badge/classes-12-a22633)
+![Joga em: computador e celular](https://img.shields.io/badge/joga%20em-computador%20e%20celular-b55088)
 ![Online: grupos de até 4](https://img.shields.io/badge/online-grupos%20de%20at%C3%A9%204-2a6fb0)
 ![Idioma: português](https://img.shields.io/badge/idioma-portugu%C3%AAs%20%28BR%29-68386c)
 
-[O jogo](#o-jogo) · [Jogar com os amigos](#amigos) · [Classes](#classes) · [Regiões](#regioes) · [Telas](#telas) · [Controles](#controles) · [Baixar](#baixar) · [Perguntas](#perguntas) · [Para quem programa](#programar)
+[O jogo](#o-jogo) · [Jogar com os amigos](#amigos) · [Classes](#classes) · [Regiões](#regioes) · [Telas](#telas) · [Controles](#controles) · [No celular](#celular) · [Baixar](#baixar) · [Perguntas](#perguntas) · [Para quem programa](#programar)
 
 </div>
 
@@ -50,9 +51,9 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 ## <img src="imagens/icones/grupo.png" alt="" width="24"> Jogar com os amigos
 
 1. Mande este link para todo mundo: **<https://lukebaumgarten4-prog.github.io/eldoria/>**
-2. Na tela inicial, cada um clica em **Jogar online** e cria um personagem. Quem já tem um herói na história pode começar com uma cópia dele.
-3. Todos chegam ao **Bastião da Fenda**. Fique de frente para um amigo, aperte `E` e escolha **Convidar para o grupo**. Ele aperta `G` para aceitar.
-4. Saiam pelo portão sul e explorem. Quando alguém do grupo aperta `F` perto de um monstro, quem estiver por perto entra na mesma luta.
+2. Na tela inicial, cada um escolhe **Jogar online** e cria um personagem. Quem já tem um herói na história pode começar com uma cópia dele.
+3. Todos chegam ao **Bastião da Fenda**. Fique de frente para um amigo, aperte `E` e escolha **Convidar para o grupo**. Ele aperta `G` para aceitar. No celular, toque no amigo para abrir as mesmas opções, e ele toca em **Aceitar**.
+4. Saiam pelo portão sul e explorem. Quando alguém do grupo aperta `F` (no celular, **Lutar**) perto de um monstro, quem estiver por perto entra na mesma luta.
 
 <table>
 <tr>
@@ -75,6 +76,7 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 
 **Bom saber**
 
+- Quem está no computador e quem está no celular jogam juntos.
 - O mundo é um só: qualquer pessoa com o link pode entrar, e todos leem a conversa. Não escreva telefone, endereço nem senha. O botão **Silenciar** esconde as mensagens de alguém.
 - O personagem online e o herói da história são separados. O nível e os itens de um não mudam o outro.
 - Ninguém precisa deixar o computador ligado. O jogo usa quatro servidores de mensagens públicos e gratuitos ao mesmo tempo. Se um cair, os outros continuam.
@@ -169,6 +171,35 @@ Só no modo online:
 | `G` | aceitar um convite de grupo |
 | `F` | perto da luta de outra pessoa: entrar para ajudar |
 
+<a name="celular"></a>
+
+## <img src="imagens/icones/mao.png" alt="" width="24"> No celular
+
+O link é o mesmo. O jogo reconhece o celular ou o tablet sozinho e troca as telas e os controles: letras e botões grandes, menus feitos para o dedo e desenho mais leve. Funciona em pé e deitado.
+
+<div align="center">
+
+<img src="imagens/celular.png" alt="O jogo em quatro celulares: andando pela cidade com o direcional, numa batalha, na Aldeia da Lua e na árvore de habilidades" width="860">
+
+</div>
+
+| Toque | O que faz |
+|---|---|
+| Arrastar o direcional | andar |
+| Tocar no chão, numa pessoa, num baú ou num monstro | ir até lá e falar, abrir ou lutar |
+| **Agir** | falar, abrir ou examinar o que está na frente |
+| **Lutar** | começar a luta com um monstro próximo |
+| **Menu**, **Bolsa**, **Mapa** e **Missões** | abrir cada tela |
+| Segurar um botão | ler o que ele faz |
+| Segurar a tela numa batalha | acelerar as animações |
+| **Grupo** e **Chat**, no modo online | ver quem está no mundo e conversar |
+
+**Bom saber**
+
+- O jogo salva sozinho quando você troca de aplicativo.
+- Nas opções dá para mudar o tamanho das letras, desligar a vibração e economizar bateria.
+- Para abrir em tela cheia, como um aplicativo, use **Adicionar à tela inicial** no menu do navegador.
+
 <a name="baixar"></a>
 
 ## <img src="imagens/icones/bolsa.png" alt="" width="24"> Baixar e jogar no computador
@@ -195,13 +226,13 @@ Ele mostra o endereço que os outros aparelhos da mesma rede devem abrir, pareci
 ## <img src="imagens/icones/aviso.png" alt="" width="24"> Perguntas comuns
 
 **Onde fica o meu progresso?**<br>
-No navegador em que você joga. Em outro navegador ou computador, o jogo começa do zero. Limpar os dados do site apaga os salvamentos.
+No navegador em que você joga. Em outro navegador ou aparelho, o jogo começa do zero: a história que você começou no computador não aparece no celular. Limpar os dados do site apaga os salvamentos.
 
 **Dá para jogar no celular?**<br>
-Não. O jogo usa teclado e mouse.
+Sim, e no tablet também. Veja [No celular](#celular).
 
 **Qual navegador usar?**<br>
-Os testes foram feitos no Google Chrome.
+Os testes foram feitos no Google Chrome. Para o celular, foram simulados vários tamanhos de tela; o Safari do iPhone ainda não foi testado.
 
 **O cursor sumiu. E agora?**<br>
 Durante a exploração, o jogo esconde o mouse, e ele volta nas batalhas e nos menus. Para mudar isso, aperte `Esc`, abra **Sistema** e depois **Configurações**.
@@ -230,12 +261,13 @@ imagens/         as imagens desta página
 | `npm run build` | monta o `index.html` |
 | `npm test` | monta o jogo e confere regras, mapas, missões, combate e modo online |
 | `npm run robo` | um robô joga a história num Chrome invisível (precisa do Chrome instalado) |
+| `node tests/robo/historia.js mago 1 0 galaxy` | o mesmo robô joga o capítulo 1 tocando na tela, como num celular |
 | `npm start` | liga o servidor de casa; depois é só abrir `http://localhost:8290` |
 
 É preciso ter o Node.js 22 ou mais novo. Não há nada para instalar com `npm install`.
 
 <a name="creditos"></a>
 
-## <img src="imagens/icones/coracao.png" alt="" width="24"> Créditos
+## <img src="imagens/icones/pergaminho.png" alt="" width="24"> Créditos
 
 História, mapas, personagens, desenhos, música e código foram feitos para este projeto. As regras com d20, classes e atributos são inspiradas nos RPGs de mesa. Eldoria é um projeto independente, sem ligação com nenhuma editora ou marca.

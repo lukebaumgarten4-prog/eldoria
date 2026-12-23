@@ -33,9 +33,11 @@ const Audio8 = (() => {
         A.applyVol();
         if (A.want) { const w = A.want; A.want = null; A.music(w); }
       }
-      if (A.ctx.state === 'suspended') A.ctx.resume();
+      if (A.ctx.state !== 'running') { const p = A.ctx.resume(); if (p && p.catch) p.catch(() => {}); }
     } catch (e) {}
   };
+  // celular: com o jogo escondido, silêncio e nenhum gasto
+  A.pausa = function (sim) { if (!A.ctx) return; if (!sim) { A.unlock(); return; } try { const p = A.ctx.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
   A.applyVol = function () {
     if (!A.ctx) return;
     const s = G.settings || { music: 0.6, sfx: 0.8 };

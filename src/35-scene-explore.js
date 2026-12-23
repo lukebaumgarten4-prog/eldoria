@@ -11,6 +11,7 @@ const ROW = [0, 24, 48, 72];
 const SPEED = 5.4; // tiles por segundo
 let M = null, ents = [], P = null, fol = [], trail = [], cam = { x: 0, y: 0 }, t = 0, banner = null, pede = null, pedeT = 0; // pede: E/F tocado no meio de um passo
 let juntoDe = false; // a próxima chegada é ao lado de outra pessoa
+let rota = null; // celular: caminho até o lugar que a pessoa tocou
 let visitKilled = new Set(), pendingWarp = null, bumpT = 0, busy = false, hintT = 0;
 const W = () => G.st.world;
 const Sc = () => G.S.Script;
@@ -41,6 +42,7 @@ function loadMap(id, x, y, dir) {
   M = G.S.World.build(spec);
   W().map = id;
   if (x == null || !M.inside(x, y)) { const s = spec.start || M.spawn || [Math.floor(M.w / 2), Math.floor(M.h / 2)]; x = s[0]; y = s[1]; }
+  rota = null;
   P = { x, y, px: x * 16, py: y * 16, dir: dir == null ? 0 : dir, moving: false, prog: 0, fx: x, fy: y, tx: x, ty: y, step: 0, turnT: 0 };
   W().x = x; W().y = y; W().dir = P.dir;
   if (first) visitKilled = new Set();
@@ -167,7 +169,7 @@ function perto(x, y, r) {
 function warpAt(x, y) { return ents.find((e) => e.vis && e.t === 'warp' && covers(e, x, y)); }
 // ------------------------------------------------------------ roteiros / cenas filhas
 function runScript(cmds, ctx, onEnd) {
-  busy = true;
+  busy = true; rota = null;
   EX.wait = (R) => { busy = false; refresh(); onEnd && onEnd(R); };
   G.scene.push(G.SC.dialog, { cmds, ctx: ctx || {} });
 }
@@ -179,7 +181,7 @@ EX.resume = function (val) {
   refresh();
 };
 function startBattle(enc, cb) {
-  busy = true;
+  busy = true; rota = null;
   G.A.sfx('battle');
   G.Render.startTrans('battle', 0.9, () => {
     EX.wait = (res) => { busy = false; refresh(); cb && cb(res); };
@@ -319,14 +321,16 @@ function interact() {
     case 'beam': say(s.text || 'Um cristal lunar emite um feixe de luz prateada constante.'); break;
     case 'receptor': say(e.lit ? 'O cristal receptor brilha, cheio de luz.' : (s.hint || 'Um cristal receptor apagado. Parece esperar por um feixe de luz.')); break;
     case 'spikes': disarm(e); break;
-    case 'enemy': G.notify(e.def.n + ' (Nv ' + e.s.group[0][1] + (e.s.group.length > 1 ? ', grupo de ' + e.s.group.length : '') + ') — pressione F para lutar', '#f4ecd8', 'swords'); break;
+    case 'enemy': G.notify(e.def.n + ' (Nv ' + e.s.group[0][1] + (e.s.group.length > 1 ? ', grupo de ' + e.s.group.length : '') + ') — ' + (G.Cel.on ? 'toque em Lutar' : 'pressione F para lutar'), '#f4ecd8', 'swords'); break;
     case 'warp': doWarp(e); break;
   }
 }
+const temOlhar = (x, y) => { const o = M.inside(x, y) && M.objAt(x, y); return !!o && (!!OLHAR[o] || (o === 'elmo' && !!G.D.nomeDoElmo)); };
+const OLHAR = { bookstack: 'Pilhas de livros empoeirados.', shelf: 'Prateleiras com potes e ervas secas.', well: 'Um poço de pedra. A água é fresca.', fountain: 'A água da fonte brilha ao sol.', grave: 'Uma lápide gasta pelo tempo.', tomb: 'Um túmulo de pedra selado.', anvil: 'Uma bigorna marcada por mil golpes.', bed: 'Uma cama arrumada.', statue: 'Uma estátua antiga de um cavaleiro de armadura dourada.', altar: 'Um altar dedicado à Aurora.', cauldron: 'Um caldeirão borbulhante.', crystal: 'Um cristal que pulsa com luz própria.', throne: 'Um trono imponente.' };
 function flavor(x, y) {
   const o = M.objAt(x, y);
   if (o === 'elmo' && G.D.nomeDoElmo) { say(G.D.nomeDoElmo(M.id, x, y)); return; }
-  const txt = { bookstack: 'Pilhas de livros empoeirados.', shelf: 'Prateleiras com potes e ervas secas.', well: 'Um poço de pedra. A água é fresca.', fountain: 'A água da fonte brilha ao sol.', grave: 'Uma lápide gasta pelo tempo.', tomb: 'Um túmulo de pedra selado.', anvil: 'Uma bigorna marcada por mil golpes.', bed: 'Uma cama arrumada.', statue: 'Uma estátua antiga de um cavaleiro de armadura dourada.', altar: 'Um altar dedicado à Aurora.', cauldron: 'Um caldeirão borbulhante.', crystal: 'Um cristal que pulsa com luz própria.', throne: 'Um trono imponente.' }[o];
+  const txt = OLHAR[o];
   if (txt) say(txt);
 }
 function openChest(e) {
@@ -445,16 +449,120 @@ function updPlayer(dt) {
       if (M.spec.escorrega && !busy && M.gAt(P.x, P.y) === 'ice') { tryMove(P.dir); P.esc = P.moving; if (P.moving && !ja) G.A.sfx('miss'); } // gelo: só para quando bate em algo
       if (P.moving) return posJogador();
       const d = G.Input.dir();
-      if (d >= 0 && !busy && !pede) tryMove(d);
+      if (d >= 0) rota = null;
+      if (d >= 0 && !busy && !pede && !G.Cel.quer) tryMove(d);
+      else if (rota && !busy) segueRota();
     }
   } else if (!busy) {
     const d = G.Input.dir();
     if (d >= 0) {
+      rota = null;
       if (d !== P.dir && P.turnT <= 0 && !P.justTurned) { P.dir = d; P.turnT = 0.08; P.justTurned = true; }
       else if (P.turnT <= 0) { P.justTurned = false; tryMove(d); }
-    } else P.justTurned = false;
+    } else { P.justTurned = false; if (rota) segueRota(); }
   }
   posJogador();
+}
+// ------------------------------------------------------------ celular: tocar no chão para andar
+const BALCAO = ['counter', 'table', 'stall', 'altar'];
+// de onde se chega a cada casa, saindo de (x0, y0). Passagens e armadilhas à vista só servem de destino
+function rede(x0, y0) {
+  const w = M.w, n = w * M.h, duro = new Uint8Array(n), fim = new Uint8Array(n), de = new Int32Array(n).fill(-1), fila = [y0 * w + x0];
+  for (const e of ents) {
+    const so = e.vis && (e.t === 'warp' || (e.t === 'spikes' && e.seen && !e.spent)), s = solidEnt(e); if (!s && !so) continue;
+    for (let j = 0; j < e.h; j++) for (let i = 0; i < e.w; i++) if (M.inside(e.x + i, e.y + j)) (s ? duro : fim)[(e.y + j) * w + e.x + i] = 1;
+  }
+  de[fila[0]] = fila[0];
+  for (let i = 0; i < fila.length; i++) {
+    const c = fila[i], x = c % w, y = (c - x) / w; if (i && fim[c]) continue;
+    for (const [dx, dy] of DIRS) { const a = x + dx, b = y + dy, k = b * w + a; if (!M.inside(a, b) || de[k] >= 0 || duro[k] || (M.tileSolid(a, b) && M.bAt(a, b) !== 3)) continue; de[k] = c; fila.push(k); }
+  }
+  return { de, fila };
+}
+// casas de onde dá para mexer em algo que ocupa (x, y, w, h): [casa, para onde olhar]
+function emVolta(x, y, w, h, gente) {
+  const l = [];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) DIRS.forEach(([dx, dy], d) => {
+    const a = x + i - dx, b = y + j - dy; if (a >= x && b >= y && a < x + w && b < y + h) return;
+    l.push([a, b, d]); if (gente && M.inside(a, b) && BALCAO.includes(M.objAt(a, b))) l.push([a - dx, b - dy, d]); // atrás de um balcão
+  });
+  return l;
+}
+// vai: { alvo (ente), g (outro jogador) ou x, y (casa), marca }
+function traca(vai) {
+  const x0 = P.moving ? P.tx : P.x, y0 = P.moving ? P.ty : P.y, w = M.w, { de, fila } = rede(x0, y0), e = vai.alvo;
+  let fins = null;
+  if (e) fins = emVolta(e.x, e.y, e.w, e.h, e.t === 'npc');
+  else if (vai.g) { const o = Mu().outros.get(vai.g); if (!o) return null; fins = emVolta(o.x, o.y, 1, 1); }
+  else if (de[vai.y * w + vai.x] < 0 && temOlhar(vai.x, vai.y)) fins = emVolta(vai.x, vai.y, 1, 1);
+  let c = -1, face = -1;
+  if (fins) { const m = new Map(); for (const [a, b, d] of fins) if (M.inside(a, b) && !m.has(b * w + a)) m.set(b * w + a, d); c = fila.find((k) => m.has(k) && !(k !== fila[0] && warpAt(k % w, Math.floor(k / w)))); if (c == null) c = -1; else face = m.get(c); }
+  else if (de[vai.y * w + vai.x] >= 0) c = vai.y * w + vai.x;
+  if (c < 0) { // não chega lá: para no lugar mais perto
+    let m = Math.hypot(x0 - vai.mx, y0 - vai.my) - 0.5;
+    for (const k of fila) { const a = k % w, b = (k - a) / w, q = Math.hypot(a - vai.mx, b - vai.my); if (q < m && !warpAt(a, b)) { m = q; c = k; } }
+    if (c < 0) return null;
+  }
+  const casas = []; for (let k = c; k !== fila[0]; k = de[k]) casas.push([k % w, Math.floor(k / w)]);
+  return { casas: casas.reverse(), i: 0, face, vai };
+}
+const paraOnde = (x, y) => DIRS.findIndex(([a, b]) => a === x - P.x && b === y - P.y);
+function segueRota() {
+  const r = rota, v = r.vai;
+  if (r.i < r.casas.length) {
+    const [x, y] = r.casas[r.i], d = paraOnde(x, y);
+    if (d < 0 || blocked(x, y, P)) { refazRota(); return; } // alguém entrou na frente
+    r.i++; P.turnT = 0; P.justTurned = false; tryMove(d);
+    if (!P.moving) rota = null;
+    return;
+  }
+  if ((v.alvo && v.alvo.vis && ents.includes(v.alvo)) || v.g) { // o alvo andou enquanto eu ia
+    const o = v.g ? Mu().outros.get(v.g) : v.alvo; if (!o) { rota = null; return; }
+    const f = emVolta(o.x, o.y, o.w || 1, o.h || 1, o.t === 'npc').find((q) => q[0] === P.x && q[1] === P.y);
+    if (!f) { if (r.face >= 0) refazRota(); else rota = null; return; }
+    r.face = f[2];
+  }
+  rota = null;
+  if (r.face < 0) return;
+  P.dir = r.face; P.turnT = 0;
+  if (v.alvo && v.alvo.t === 'enemy') { if (nearEnemy()) fightEnemy(v.alvo); return; }
+  if (v.g) { const g = Mu().gente.get(v.g); if (g) G.On.pessoa(g); return; }
+  interact();
+}
+function refazRota() { const v = rota.vai; v.n = (v.n | 0) + 1; rota = v.n < 6 ? traca(v) : null; if (rota) rota.vai = v; }
+// o que a pessoa quis tocar: primeiro quem tem corpo (o desenho é mais alto que a casa), depois o chão
+function tocaMundo(mx, my) {
+  const R = G.Render, x = (mx * R.K) / R.S + cam.x, y = (my * R.K) / R.S + cam.y, cx = Math.floor(x / 16), cy = Math.floor(y / 16);
+  if (!M.inside(cx, cy)) return;
+  let alvo = null, g = null, bd = 1e9;
+  const testa = (X, Y, w, h, f) => { const q = Math.max(X - 3 - x, x - X - w - 3, Y - 2 - y, y - Y - h - 3); if (q > 0) return; const d = Math.hypot(x - X - w / 2, y - Y - h / 2); if (d < bd) { bd = d; f(); } };
+  for (const e of ents) {
+    if (!e.vis || !['npc', 'enemy', 'chest', 'sign', 'board', 'save', 'lever', 'gate', 'mirror', 'beam', 'receptor', 'spikes', 'obj'].includes(e.t)) continue;
+    if ((e.t === 'spikes' && (!e.seen || e.spent)) || (e.t === 'gate' && e.open) || (e.t === 'obj' && !e.s.script && !e.s.text)) continue;
+    const alto = e.t === 'npc' || e.t === 'enemy' ? 10 * (e.s.escala || 1) : e.t === 'save' || e.t === 'board' ? 6 : 0, lado = (e.s.escala || 1) > 1 ? 8 * (e.s.escala - 1) : 0;
+    testa(e.px - lado, e.py - alto, e.w * 16 + lado * 2, e.h * 16 + alto, () => { alvo = e; });
+  }
+  if (on()) for (const o of Mu().outros.values()) testa(o.px, o.py - 10, 16, 26, () => { alvo = null; g = o.pid; });
+  if (M.spec.escorrega && !alvo) { // no gelo não dá para escolher onde parar: o toque só dá a direção
+    const dx = x - P.px - 8, dy = y - P.py - 8; if (!P.moving && Math.hypot(dx, dy) > 8) { P.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 1) : (dy > 0 ? 0 : 3); P.turnT = 0; P.justTurned = false; tryMove(P.dir); } return;
+  }
+  if (!alvo && !g && cx === P.x && cy === P.y) { rota = null; return; }
+  const v = { alvo, g, x: cx, y: cy, mx: alvo ? alvo.x : cx, my: alvo ? alvo.y : cy };
+  rota = traca(v); marca = { t: 0, ok: !!rota, v, c: alvo && alvo.t === 'enemy' ? '#e43b44' : '#fee761' };
+  if (rota && !alvo && !g && rota.casas.length) { const f = rota.casas[rota.casas.length - 1]; if (rota.face < 0) { v.mx = f[0]; v.my = f[1]; } }
+  G.Cel.vibra(5);
+}
+let marca = null; // sinal no chão de onde a pessoa tocou
+// o que o botão grande faz com o que está na frente do herói
+function acaoCel(e) {
+  if (e) switch (e.t) {
+    case 'npc': return ['Falar', 'fala']; case 'sign': return ['Ler', 'placa']; case 'board': return ['Ver', 'placa']; case 'save': return ['Descansar', 'heart'];
+    case 'chest': return e.opened ? ['Ver', 'bau'] : ['Abrir', 'bau']; case 'item': return ['Pegar', 'palm']; case 'gate': return ['Abrir', 'key']; case 'lever': return ['Puxar', 'gear'];
+    case 'mirror': return ['Girar', 'haste']; case 'spikes': return ['Desarmar', 'dagger']; case 'warp': return ['Entrar', 'porta']; default: return ['Ver', 'eye'];
+  }
+  const [dx, dy] = DIRS[P.dir], x = P.x + dx, y = P.y + dy;
+  if (on() && G.On.quemEsta([[x, y], [P.x, P.y]])) return ['Falar', 'fala'];
+  return temOlhar(x, y) ? ['Ver', 'eye'] : null;
 }
 function posJogador() {
   const k = P.moving ? Math.min(1, P.prog) : 1;
@@ -519,10 +627,11 @@ EX.enter = function (arg) {
 EX.syncWorld = function () { if (!P || !M) return; const w = W(); w.map = M.id; w.x = P.moving ? P.tx : P.x; w.y = P.moving ? P.ty : P.y; w.dir = P.dir; };
 EX.livre = () => !busy && !G.Render.trans;
 EX.onLockLost = function () { if (on() && G.On.escFala()) return; if (G.scene.top === EX && !busy && !G.Render.trans) openMenu(); };
-function openMenu(tab) { G.A.sfx('confirm'); busy = true; EX.wait = () => { busy = false; refresh(); EX.rebuildFollowers(); }; G.scene.push(G.SC.menu, { tab }); }
+function openMenu(tab) { rota = null; G.Cel.quer = null; G.A.sfx('confirm'); busy = true; EX.wait = () => { busy = false; refresh(); EX.rebuildFollowers(); }; G.scene.push(G.SC.menu, { tab }); }
 EX.update = function (dt) {
   if (!M) return;
   t += dt; hintT += dt;
+  if (busy || G.Render.trans) { rota = null; G.Cel.quer = null; }
   if (bumpT > 0) bumpT -= dt;
   if (G.Render.shake > 0) G.Render.shake = Math.max(0, G.Render.shake - dt * 12);
   if (pendingWarp && !G.Render.trans && G.scene.top === EX) { const w = pendingWarp; pendingWarp = null; juntoDe = !!w.junto; warpTo(w.map, w.x, w.y, w.dir == null ? 0 : w.dir); }
@@ -542,9 +651,10 @@ EX.update = function (dt) {
   if (P.moving && !busy && !G.Render.trans && (E || F)) { pede = E ? 'E' : 'F'; pedeT = 0.35; }
   if (!busy && !G.Render.trans && !P.moving) {
     const ja = pede; pede = null;
+    if (G.Cel.quer) { openMenu(G.Cel.quer === 'menu' ? null : G.Cel.quer); return; }
     if (I.p('Escape')) { openMenu(); return; }
     if (E || (ja === 'E' && facingInteractable())) { interact(); return; }
-    if (F || (ja === 'F' && nearEnemy())) { const e = nearEnemy(); if (e) { fightEnemy(e); return; } G.notify('Nenhum inimigo por perto. (F inicia combate com um inimigo próximo)', '#8b8398'); }
+    if (F || (ja === 'F' && nearEnemy())) { const e = nearEnemy(); if (e) { fightEnemy(e); return; } G.notify(G.Cel.on ? 'Nenhum inimigo por perto. Chegue perto de um monstro para lutar.' : 'Nenhum inimigo por perto. (F inicia combate com um inimigo próximo)', '#8b8398'); }
     if (I.p('KeyI')) { openMenu('inv'); return; }
   }
   updPlayer(dt);
@@ -703,6 +813,7 @@ EX.draw = function (dt, top) {
   if (!M) return;
   const R = G.Render;
   if (on()) { if (!top) { t += dt; R.updParts(dt); } mundoVivo(dt); }
+  const vh = R.vh; if (R.vis) R.vh = Math.min(vh, R.vis);
   R.drawMap(M, cam, t, drawWorld);
   R.ambient(M.biome, cam, top ? dt : 0, t);
   const dark = M.spec.dark || 0;
@@ -714,9 +825,13 @@ EX.draw = function (dt, top) {
     for (let i = 0; i < beams.length; i += 3) L.push({ x: beams[i][0] * 16 + 8, y: beams[i][1] * 16 + 8, r: 22, c: '#fee761' });
     R.lighting(dark, cam, L, M.spec.tint);
   } else if (M.spec.tint) R.lighting(0, cam, [], M.spec.tint);
-  R.present();
-  drawHUD(top);
+  R.present(); R.vh = vh;
+  if (G.Cel.on) hudCel(top); else drawHUD(top);
 };
+// os máximos de vida e de energia só mudam com nível, item ou efeito: conferir quatro vezes por segundo basta
+let fichas = new Map(), fichasT = 0;
+function fichaCel(c) { if (t - fichasT > 0.25 || t < fichasT) { fichas.clear(); fichasT = t; } let s = fichas.get(c); if (!s) { s = G.S.Char.stats(c); fichas.set(c, s); } return s; }
+EX.controles = (top) => hudCel(top); // celular: só os controles, sem desenhar o mundo (os testes usam)
 // ------------------------------------------------------------ HUD
 function toUI(wx, wy) { const R = G.Render; return [Math.round(((wx - cam.x) * R.S) / R.K), Math.round(((wy - cam.y) * R.S) / R.K)]; }
 function keyCap(k, x, y) { const U = G.UI; U.rect(x, y, 11, 11, '#0f0b14'); U.rect(x + 1, y + 1, 9, 9, '#f4ecd8'); U.rect(x + 1, y + 9, 9, 1, '#c9b896'); U.text(k, x + 6, y + 1, '#211a2c', { align: 'center', sh: false }); }
@@ -774,7 +889,9 @@ function drawHUD(top) {
     if (on()) for (const h of [hint, 'F lutar · Enter conversar · Tab jogadores · Esc menu', 'WASD andar · E interagir · F lutar · Enter conversar · Tab jogadores · Esc menu']) if (U.tw(h) < U.W - 170) hint = h;
     U.alpha(hintT < 30 ? 0.9 : 0.45, () => U.text(hint, U.W - 6, U.H - 14, U.C.ink2, { align: 'right' }));
   }
-  // faixa da área
+  faixaArea(U, qw, qy);
+}
+function faixaArea(U, qw, qy) {
   if (banner && (banner.t = (performance.now() - banner.de) / 1000) > 4) banner = null;   // conta no relógio: some também durante uma conversa
   if (banner) {
     const a = banner.t < 0.5 ? banner.t / 0.5 : banner.t > 3.2 ? Math.max(0, (4 - banner.t) / 0.8) : 1;
@@ -787,6 +904,89 @@ function drawHUD(top) {
       U.text(banner.sub, U.W / 2, yy + 24, U.C.ink2, { align: 'center' });
     });
   }
+}
+// ------------------------------------------------------------ tela do celular
+const aviso = (c) => c.apts > 0 || c.spts > 0;
+function hudCel(top) {
+  const U = G.UI, K = G.Kit, C = U.C, Cel = G.Cel, st = G.st, deck = Cel.painel(), pe = deck > 0, base = U.H - deck, vivo = top && !busy;
+  const mem = G.S.Party.members(), linha = on(), grupo = linha ? Mu().membros() : [], total = mem.length + grupo.length;
+  // onde a pessoa tocou
+  if (marca && (marca.t += Cel.dt) > (marca.ok ? 9 : 0.5)) marca = null;
+  if (marca && (rota || !marca.ok || marca.t < 0.25)) {
+    const v = marca.v, a = v.alvo, X = a ? a.px : v.mx * 16, Y = a ? a.py : v.my * 16, [x, y] = toUI(X, Y), s = Math.round(16 * G.Render.S / G.Render.K), q = Math.round(Math.sin(t * 9) + 1), L = Math.round(s / 4), cor = marca.ok ? marca.c : '#8b8398';
+    if (marca.ok) for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const ex = i ? x + s + q - 1 : x - q, ey = j ? y + s + q - 1 : y - q; U.rect(i ? ex - L + 1 : ex, ey, L, 1, cor); U.rect(ex, j ? ey - L + 1 : ey, 1, L, cor); }
+    else for (let i = 0; i < 7; i++) { U.rect(x + s / 2 - 3 + i, y + s / 2 - 3 + i, 1, 1, '#e43b44'); U.rect(x + s / 2 + 3 - i, y + s / 2 - 3 + i, 1, 1, '#e43b44'); }
+  }
+  const fe = top ? facingInteractable() : null, en = top && !busy ? nearEnemy() : null, ac = vivo && !P.moving ? acaoCel(fe) : null;
+  const falas = !linha ? 0 : G.On.hudCel({ toUI, P, M, ents, top, busy, fe, near: en, base });
+  // o que dá para fazer com quem está na frente
+  if (ac && fe && fe.t !== 'enemy') { const [x, y] = toUI(fe.px + 8 + (fe.w - 1) * 8, fe.py - (fe.t === 'npc' ? 13 : 5)); balaoCel(ac[1], x, y - 3); }
+  if (ac && !fe && linha) { const [dx, dy] = DIRS[P.dir], g = G.On.quemEsta([[P.x + dx, P.y + dy]]), q = g && Mu().outros.get(g.pid); if (q && !G.On.falando(g.pid)) { const [x, y] = toUI(q.px + 8, q.py - 11); balaoCel('fala', x, y - 14); } }
+  if (en) { const [x, y] = toUI(en.px + 8, en.py - 14 - (en.s.escala > 1 ? 10 * en.s.escala : 0)); balaoCel('swords', x, y - 3); }
+
+  // ---- alto da tela: o grupo, o lugar e o ouro
+  const nB = linha ? 6 : 4, tira = pe ? 0 : nB * 37, larg = U.W - 8 - (pe ? 0 : tira + 8), wc = Math.min(82, Math.floor((larg - (total - 1) * 2) / total));
+  let x = 4;
+  const cartao = (o) => {
+    U.alpha(0.86, () => U.rect(x, 4, wc, 25, '#120d1a'));
+    U.img(G.R.Chars.sheet(o.look), 0, 0, 16, 24, x + 1, 5);
+    const w = wc - 21;
+    U.text(U.fit(o.n, w), x + 19, 5, o.c); U.bar(x + 19, 16, w, 6, o.hp, o.max, o.hp / o.max < 0.3 ? '#e43b44' : '#63c74d');
+    if (o.mp != null) U.bar(x + 19, 22, w, 5, o.mp, o.mm, o.mc); else if (o.luta) G.Icons.draw('swords', x + wc - 12, 18);
+    if (o.av) K.selo(x + wc - 8, 3);
+    if (vivo && U.click(x, 4, wc, 25)) o.toca();
+    x += wc + 2;
+  };
+  for (const c of mem) { const s = fichaCel(c), m = s.resKind === 'mana'; cartao({ look: c.look, n: c.name, c: c.ko ? C.bad : C.ink, hp: c.hp, max: s.maxHp, mp: m ? c.mp : null, mm: s.maxRes, mc: m && G.D.RES[s.resId].c, av: aviso(c), toca: () => { MNabre = c.id; Cel.quer = 'char'; } }); }
+  for (const g of grupo) { const p = Mu().gente.get(g.pid); cartao({ look: (p && p.look) || G.st.hero.look, n: g.n, c: g.hp > 0 ? G.On.COR.grupo : C.bad, hp: g.hp, max: g.max, luta: g.lutando, toca: () => { Cel.quer = 'on'; } }); }
+  const ouro = fmtGold(st.gold), wo = U.tw(ouro) + 20, wn = Math.min(U.tw(M.name) + 10, (pe ? U.W : larg + 8) - wo - 12 - (linha ? 34 : 0));
+  U.alpha(0.8, () => { U.rect(4, 31, wn, 13, '#120d1a'); U.rect(6 + wn, 31, wo, 13, '#120d1a'); });
+  U.text(U.fit(M.name, wn - 8), 9, 33, C.gold); G.Icons.draw('coin', 7 + wn, 31); U.text(ouro, 21 + wn, 33, C.gold);
+  if (linha) G.On.conexaoCel(8 + wn + wo, 31);
+
+  // ---- missão atual: tocar abre o diário
+  const qs = G.S.Quest.active('main').concat(G.S.Quest.active('side'), G.S.Quest.active('guild')), qid = qs[0];
+  let topoQ = base;
+  if (qid && (pe || !(banner || (linha && (Mu().convite() || G.On.balaoEm(U.W - tira - 2, 34, tira - 2, 38)))))) { // deitado, o nome do lugar, o convite e a fala de alguém aparecem onde fica a missão
+    const d = G.D.QUESTS[qid], w = pe ? U.W - 8 : tira - 2, qx = pe ? 4 : U.W - tira - 2, l = G.Font.wrap(G.S.Quest.stageText(qid), w - 23), n = Math.min(l.length, pe ? 2 : 3), h = n * 11 + 5, y = pe ? base - h - 4 : 34;
+    if (n < l.length) l[n - 1] = U.fit(l[n - 1] + '…………', w - 23);
+    U.alpha(0.8, () => U.rect(qx, y, w, h, '#120d1a')); U.rect(qx, y, 2, h, d.type === 'main' ? C.gold : d.type === 'guild' ? C.blue : C.ink2);
+    G.Icons.draw('quest', qx + 5, y + Math.floor((h - 12) / 2)); for (let i = 0; i < n; i++) U.text(l[i], qx + 20, y + 4 + i * 11, C.ink2);
+    if (vivo && U.click(qx, y, w, h)) Cel.quer = 'diary';
+    topoQ = pe ? y : base;
+  }
+  EX.fundoCel = topoQ;
+  faixaCel(U);
+
+  // ---- controles
+  const pontos = mem.some(aviso), tB = [['menu', 'menu', 'Menu', pontos], ['inv', 'bag', 'Bolsa'], ['map', 'map', 'Mapa'], ['diary', 'quest', 'Missões']].concat(linha ? [['on', 'party', 'Grupo', !!Mu().convite()], ['fala', 'fala', 'Chat']] : []);
+  if (pe) { U.rect(0, base, U.W, deck, '#1a1423'); U.rect(0, base, U.W, 1, C.edge); U.rect(0, base + 1, U.W, 1, C.edge2); U.rect(0, base + 29, U.W, 1, '#0f0b14'); U.rect(0, base + 30, U.W, 1, '#2b2238'); }
+  const bx0 = pe ? 3 : U.W - tira - 2, by0 = pe ? base + 3 : 4, bw = pe ? (U.W - 6) / tB.length : 37;
+  if (top || !pe) tB.forEach(([id, ic, n, av], i) => {
+    const X = Math.round(bx0 + bw * i), w = Math.round(bx0 + bw * (i + 1)) - X - 1;
+    if (id === 'fala') { K.icone(X, by0, w, 25, ic, n, { sel: G.TextField.id === 'fala', fundo: true }); if (vivo) Cel.poeDireto({ x: X, y: by0, w, h: 25, fn: G.On.abreFala }); return; }
+    if (K.icone(X, by0, w, 25, ic, n, { aviso: av, sel: Cel.quer === id }) && vivo) Cel.quer = id;
+  });
+  if (!top) return;
+  const alto = pe ? deck - 32 : 0, r = pe ? Math.min(48, (alto >> 1) - 3) : 44, jy = pe ? base + 31 + (alto >> 1) : U.H - r - 10, jx = r + (pe ? 9 : 14);
+  K.direcional(jx, jy, r, pe ? { x: 0, y: base + 30, w: Math.round(U.W * 0.48), h: deck - 30 } : { x: 0, y: 74, w: Math.round(U.W * 0.36), h: U.H - 74 }, pe ? 1 : 0.6);
+  const rA = 28, rB = 23, ax = U.W - rA - (pe ? 8 : 16), ay = pe ? base + 34 + rA : U.H - rA - 34, lx = ax - rA - rB - 5, ly = pe ? U.H - rB - 7 : U.H - rB - 12;
+  K.redondo({ k: 'acao', x: ax, y: ay, r: rA, cor: 'acao', vivo: !!ac, a: pe ? 1 : 0.88, tecla: 'KeyE', ic: ac ? ac[1] : 'palm', t: ac ? ac[0] : 'Agir' });
+  K.redondo({ k: 'luta', x: lx, y: ly, r: rB, cor: 'luta', vivo: !!en, a: pe ? 1 : 0.88, tecla: 'KeyF', ic: 'swords', t: en && en.luta ? 'Ajudar' : 'Lutar' });
+  // primeiros passos
+  if (vivo && st.stats.steps < 12 && !Cel.joy && !falas) { const s = 'Arraste para andar', s2 = 'ou toque no chão', w = Math.max(U.tw(s), U.tw(s2)) + 12, X = pe ? jx - (w >> 1) : jx - (w >> 1), y = pe ? topoQ - 32 : jy - r - 30; U.alpha(0.9, () => U.rect(Math.max(4, X), y, w, 26, '#120d1a')); U.text(s, Math.max(4, X) + w / 2, y + 3, C.gold2, { align: 'center' }); U.text(s2, Math.max(4, X) + w / 2, y + 14, C.ink2, { align: 'center' }); }
+  // o que sobrou do toque é no mundo
+  if (vivo && U.mpress && !U.consumed && U.my < base && !G.Render.trans) { U.consumed = true; tocaMundo(U.mx, U.my); }
+}
+let MNabre = null; // personagem que o menu deve mostrar primeiro
+EX.menuDe = () => { const v = MNabre; MNabre = null; return v; };
+function balaoCel(ic, x, y) { const U = G.UI, q = Math.round(Math.sin(t * 5)); y += q; U.rect(x - 8, y - 16, 17, 15, '#0f0b14'); U.rect(x - 9, y - 15, 19, 13, '#0f0b14'); U.rect(x - 7, y - 15, 15, 13, '#f4ecd8'); U.rect(x - 8, y - 14, 17, 11, '#f4ecd8'); U.rect(x - 2, y - 2, 5, 1, '#f4ecd8'); U.rect(x - 1, y - 1, 3, 1, '#f4ecd8'); U.rect(x, y, 1, 1, '#f4ecd8'); G.Icons.draw(ic, x - 6, y - 14); }
+function faixaCel(U) {
+  if (banner && (banner.t = (performance.now() - banner.de) / 1000) > 4) banner = null;
+  if (!banner) return;
+  const a = banner.t < 0.5 ? banner.t / 0.5 : banner.t > 3.2 ? Math.max(0, (4 - banner.t) / 0.8) : 1, l = G.Font.wrap(banner.name, Math.min(200, (U.W - 24) / 2)), h = l.length * 20 + (banner.sub ? 20 : 8), y = Math.round((U.H - G.Cel.painel()) * 0.26), w = Math.min(U.W - 8, Math.max(...l.map((s) => U.tw(s, 2)), U.tw(banner.sub)) + 34), x = Math.round((U.W - w) / 2);
+  U.alpha(a * 0.8, () => U.rect(x, y, w, h, '#0f0b14'));
+  U.alpha(a, () => { U.rect(x + 8, y, w - 16, 1, U.C.gold); U.rect(x + 8, y + h - 1, w - 16, 1, U.C.gold); l.forEach((s, i) => U.text(s, U.W / 2, y + 5 + i * 20, U.C.gold2, { s: 2, align: 'center' })); if (banner.sub) U.text(banner.sub, U.W / 2, y + h - 15, U.C.ink2, { align: 'center' }); });
 }
 EX.mapId = () => (M ? M.id : null);
 EX.mapa = () => M;

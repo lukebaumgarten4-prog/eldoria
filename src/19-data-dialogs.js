@@ -34,10 +34,10 @@ D.bram_intro = [
      ['"Antes, me explique como as coisas funcionam por aqui."', 'tuto'],
      ['"Quem pode me ajudar na vila?"', 'gente']),
   ['label', 'tuto'],
-  say('bram', 'Pois bem. Ande com W, A, S e D. Para falar com alguém, abrir portas, baús ou examinar algo, fique de frente e aperte E.'),
-  say('bram', 'Se um monstro chegar perto, aperte F para atacá-lo. Quem toma a iniciativa sempre age primeiro: na batalha, o seu turno vem antes de qualquer inimigo.'),
-  say('bram', 'Durante a luta você escolhe tudo com o mouse: atacar, habilidades, magias, itens, defender... e em quem mirar.'),
-  say('bram', 'A tecla Esc abre o seu menu: atributos, árvore de habilidades, grupo, inventário, mapa e o diário de missões. É lá também que você salva o jogo.'),
+  say('bram', 'Pois bem. {t:Arraste o direcional para andar, ou toque no chão para ir até lá. Para falar com alguém, abrir portas, baús ou examinar algo, toque direto na coisa ou use o botão grande.~Ande com W, A, S e D. Para falar com alguém, abrir portas, baús ou examinar algo, fique de frente e aperte E.}'),
+  say('bram', 'Se um monstro chegar perto, {t:toque em Lutar~aperte F} para atacá-lo. Quem toma a iniciativa sempre age primeiro: na batalha, o seu turno vem antes de qualquer inimigo.'),
+  say('bram', 'Durante a luta você escolhe tudo com {t:o dedo~o mouse}: atacar, habilidades, magias, itens, defender... e em quem mirar.'),
+  say('bram', '{t:O botão Menu~A tecla Esc} abre o seu menu: atributos, árvore de habilidades, grupo, inventário, mapa e o diário de missões. É lá também que você salva o jogo.'),
   say('bram', 'E a estátua da Aurora aqui na praça restaura o grupo e guarda o seu progresso. Use-a sempre que puder.'),
   ['goto', 'menu'],
   ['label', 'gente'],
@@ -102,7 +102,7 @@ D.aldric = [
   ['label', 'arv'],
   say('aldric', 'Cada classe tem três caminhos, e cada caminho tem seis talentos em camadas. Para abrir uma camada você precisa de nível e de pontos já investidos naquele caminho.'),
   say('aldric', 'Muitos talentos têm vários ranks, e cada rank fica mais forte. Você ganha pontos de habilidade ao subir de nível — mas nunca o bastante para tudo. Escolha bem, ou misture caminhos.'),
-  say('aldric', 'Abra o menu com Esc e vá em "Habilidades" para ver a sua árvore. Passe o mouse sobre um talento para ver o que ele faz.'),
+  say('aldric', '{t:Abra o menu e vá em "Árvore" para ver a sua. Toque num talento para ver o que ele faz.~Abra o menu com Esc e vá em "Habilidades" para ver a sua árvore. Passe o mouse sobre um talento para ver o que ele faz.}'),
   ['goto', 'm'],
   ['label', 'dica'],
   say('aldric', 'Defender reduz o dano e recupera um pouco de recurso. Habilidades marcadas como "bônus" não gastam a sua ação principal — use as duas no mesmo turno!'),
@@ -122,7 +122,7 @@ D.sila = [
 ];
 D.guarda = [
   IF('flag:estrada_liberada', [say('guarda', 'O caminho para Valdoria está livre! Siga sempre para o sul pelos Campos. Boa viagem!'), END]),
-  say('guarda', 'Alto lá! Brincadeira... Sou o Bento. Se vai para os Campos, cuidado: os lobos andam famintos. Chegue perto de um e aperte F para atacar primeiro.'),
+  say('guarda', 'Alto lá! Brincadeira... Sou o Bento. Se vai para os Campos, cuidado: os lobos andam famintos. Chegue perto de um e {t:toque em Lutar~aperte F} para atacar primeiro.'),
   say('guarda', 'A Estrada Real para Valdoria está bloqueada por uma árvore caída desde o último tremor. Só libero com ordem do Ancião Bram.'),
 ];
 D.rosa = [
@@ -153,7 +153,7 @@ D.elina_capela = [
 D.elina_fora = [
   say('elina', '{heroi}! O Ancião contou que você vai investigar os capuzes cinzentos. Por favor, me leve junto!'),
   say('elina', 'Eu sei curar feridas, afastar mortos-vivos e — a Irmã Maren não precisa saber — bato muito bem com esta maça.'),
-  ch(['"Será uma honra. Bem-vinda ao grupo."', [['recruit', 'elina'], ['ent', 'elina_capela', 'hide'], say('elina', 'Obrigada! Prometo não rezar alto demais. Bom... vou tentar.'), N('Dica: no menu (Esc), na aba Party, você organiza o grupo e conversa com os companheiros.'), END]],
+  ch(['"Será uma honra. Bem-vinda ao grupo."', [['recruit', 'elina'], ['ent', 'elina_capela', 'hide'], say('elina', 'Obrigada! Prometo não rezar alto demais. Bom... vou tentar.'), N('Dica: {t:no menu, na aba Grupo~no menu (Esc), na aba Party}, você organiza o grupo e conversa com os companheiros.'), END]],
      ['"Ainda não. Fique em segurança."', [say('elina', 'Tudo bem... Estarei aqui perto da capela, se mudar de ideia.'), END]]),
 ];
 D.dagna = [

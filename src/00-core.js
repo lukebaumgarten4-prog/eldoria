@@ -112,10 +112,11 @@ const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const pct = (x) => Math.round(x * 100) + '%';
 function fmtGold(n) { return Math.floor(n).toLocaleString('pt-BR'); }
 function keyBy(arr, k = 'id') { const o = {}; for (const x of arr) o[x[k]] = x; return o; }
-// substitui {heroi} e afins pelo contexto do jogo
+// substitui {heroi} e afins pelo contexto do jogo. {t:no celular~no computador} muda conforme os controles em uso
 function fmtText(s, ctx) {
   if (!s || s.indexOf('{') < 0) return s;
   const fem = !!(G.st && G.st.hero && G.st.hero.g === 'f'); // {o|a}: forma conforme o tratamento escolhido
+  s = s.replace(/\{t:([^{}~]*)~([^{}~]*)\}/g, (m, a, b) => (G.Cel && G.Cel.on ? a : b));
   s = s.replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (m, a, b) => (fem ? b : a));
   return s.replace(/\{(\w+)\}/g, (m, k) => {
     if (ctx && ctx[k] != null) return ctx[k];
