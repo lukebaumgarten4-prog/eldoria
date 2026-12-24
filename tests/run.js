@@ -23,7 +23,7 @@ for (const [id, q] of Object.entries(D.QUESTS)) {
   for (const [it] of (q.rew && q.rew.items) || []) ok(hasItem(it), `missão ${id}: recompensa ${it}`);
   for (const f in (q.rew && q.rew.rep) || {}) ok(D.FACTIONS[f], `missão ${id}: facção ${f}`);
 }
-for (const c of D.CONTRACTS) { ok(!c.mon || D.MON[c.mon], `contrato ${c.id}: ${c.mon}`); ok(!c.item || hasItem(c.item), `contrato ${c.id}: ${c.item}`); ok(D.MAPS[c.town], `contrato ${c.id}: cidade ${c.town}`); }
+for (const c of D.CONTRACTS) { ok(!c.mon || D.MON[c.mon], `contrato ${c.id}: ${c.mon}`); ok(!c.item || hasItem(c.item), `contrato ${c.id}: ${c.item}`); ok(D.MAPS[c.town] || D.CIDADES[c.town], `contrato ${c.id}: cidade ${c.town}`); }
 for (const [id, s] of Object.entries(D.SHOPS)) for (const it of (s.cons || []).concat(s.eq || [])) ok(hasItem(it), `loja ${id}: ${it}`);
 for (const [id, g] of Object.entries(D.ENC)) for (const [m] of g) ok(D.MON[m], `encontro ${id}: ${m}`);
 for (const [id, c] of Object.entries(D.COMPS)) {
@@ -213,7 +213,7 @@ for (const id of mapIds) for (const e of D.MAPS[id].ents || []) for (const k of 
   H.choice = (R, l, o) => { ch0(R, l, o); ok(R.wait.opts.some((x) => !x.dis), `${k}: escolha sem saída (${l.map((x) => String(x[0]).slice(0, 24)).join(' / ')})`); for (const x of R.wait.opts) ok(!RUIM.test(x.label), `${k}: opção com sobras "${x.label}"`); };
   for (k in roteiros) { const C = conds(roteiros[k], new Set(), new Set([k])), uso = new Map();
     for (let rep = 0; rep < 12; rep++) {
-      G.S.Game.newGame(D.CLASS_ORDER[ri(12)], null); const st = G.st; st.hero.g = rep & 1 ? 'f' : 'm'; st.gold = [0, 50, 5000][ri(3)]; for (let l = ri(20); l > 0; l--) S.Char.levelUp(st.hero, true);
+      G.S.Game.newGame(D.CLASS_ORDER[ri(12)], null); const st = G.st; if (/^(ab_|on_aberto)/.test(k)) { st.online = 1; st.on = { ab: 1, cid: ri(6), dia: 1, chefes: {}, mortos: {}, chao: {}, melhor: 0, fenda: 0 }; st.world.map = 'on_aberto'; } st.hero.g = rep & 1 ? 'f' : 'm'; st.gold = [0, 50, 5000][ri(3)]; for (let l = ri(20); l > 0; l--) S.Char.levelUp(st.hero, true);
       const dens = [0.08, 0.3, 0.6, 0.92][rep & 3], pq = [0.1, 0.45, 0.85][ri(3)], jaQ = {};
       for (const a of C) { const m = /^(\w+):([\w.]+)(?:(>=|<=|==|>|<)(-?\d+))?$/.exec(a); if (!m) continue; const [, t, id, op, n] = m, on = rnd() < dens;
         if (t === 'flag') { if (op) st.flags[id] = Math.max(0, +n + ri(3) - 1); else if (on) st.flags[id] = 1; }
@@ -365,7 +365,7 @@ section('contratos da guilda');
 {
   // todo contrato da história pode ser cumprido mais de uma vez: o monstro volta ou o material nasce de novo
   const volta = {}, brota = new Set(); for (const id of mapIds) { if (/^on_/.test(id)) continue; for (const e of D.MAPS[id].ents || []) { if (e.t === 'enemy' && !e.once && !e.boss) for (const g of e.group || [[e.mon, 1]]) (volta[g[0]] = volta[g[0]] || new Set()).add(D.MAPS[id].region); if (e.t === 'item' && ['erva_lunar', 'cogumelo_azul', 'minerio_ferro'].includes(e.item)) brota.add(e.item); } }
-  for (const c of D.CONTRACTS) { if (/^on_/.test(c.town)) continue; const reg = D.MAPS[c.town].region;
+  for (const c of D.CONTRACTS) { if (/^(on|ab)_/.test(c.town)) continue; const reg = D.MAPS[c.town].region;
     if (c.kind === 'kill') ok(volta[c.mon] && volta[c.mon].has(reg), `contrato ${c.id}: ${c.mon} não volta a aparecer em ${reg}`);
     else ok(brota.has(c.item) || Object.keys(volta).some((m) => volta[m].has(reg) && (D.MON[m].drops || []).some((d) => d[0] === c.item)), `contrato ${c.id}: ${c.item} acaba`); }
   // o quadro não repete contrato e sempre tem o que fazer

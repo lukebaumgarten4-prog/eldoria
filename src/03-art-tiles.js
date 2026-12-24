@@ -225,6 +225,18 @@ const TArt = (() => {
     }, '#0f2a1c');
   }
   const objSpr = {
+    cacto: (v) => sprite('cacto' + v, 16, 24, (x) => {
+      const c = ['#2f6a3a', '#3e8948', '#63a85a'];
+      rect(x, 6, 4, 5, 19, c[1]); vline(x, 6, 4, 22, c[2]); vline(x, 10, 5, 22, c[0]); rect(x, 7, 3, 3, 1, c[2]);
+      if (v) { rect(x, 2, 9, 3, 6, c[1]); rect(x, 2, 13, 4, 3, c[1]); vline(x, 2, 9, 14, c[2]); } rect(x, 12, 7, 3, 7, c[1]); rect(x, 11, 12, 3, 3, c[1]); vline(x, 14, 8, 13, c[0]);
+      for (const [a, b] of [[8, 8], [8, 13], [8, 18], [13, 9]]) px(x, a, b, '#e8f0c9'); if (v) { rect(x, 7, 2, 2, 2, '#e8708a'); px(x, 8, 1, '#ffc0d0'); }
+    }, '#1a2a1c'),
+    palmeira: () => sprite('palmeira', 16, 32, (x) => {
+      for (let i = 0; i < 20; i++) { const a = 7 + Math.round(Math.sin(i * 0.12) * 2); rect(x, a, 11 + i, 3, 1, i % 3 ? '#a9743f' : '#7a4f2a'); px(x, a, 11 + i, '#c9965a'); }
+      const f = (a, b, w, h, c) => rect(x, a, b, w, h, c);
+      for (const [c, d] of [['#1f5a33', 1], ['#3e8948', 0]]) { f(1, 7 + d, 6, 2, c); f(0, 9 + d, 3, 3, c); f(9, 7 + d, 6, 2, c); f(13, 9 + d, 3, 3, c); f(4, 3 + d, 4, 3, c); f(2, 4 + d, 3, 2, c); f(9, 3 + d, 4, 3, c); f(12, 4 + d, 3, 2, c); f(7, 5 + d, 3, 4, c); }
+      for (const [a, b] of [[2, 7], [4, 3], [10, 3], [12, 7], [7, 5]]) f(a, b, 2, 1, '#7ccf6a'); f(6, 10, 2, 2, '#6b4527'); f(9, 10, 2, 2, '#6b4527');
+    }, '#14301c'),
     deadtree: () => sprite('deadtree', 16, 24, (x) => {
       rect(x, 7, 12, 3, 12, '#5e4f42'); vline(x, 8, 12, 23, '#7a6a5a');
       line(x, 8, 13, 3, 5, '#5e4f42'); line(x, 8, 12, 13, 4, '#5e4f42'); line(x, 8, 10, 7, 1, '#5e4f42'); line(x, 5, 9, 2, 9, '#5e4f42'); line(x, 11, 8, 14, 9, '#5e4f42');
@@ -261,6 +273,8 @@ const TArt = (() => {
     cerejeira(bx, ox, X, Y, tx, ty) { for (const [a, b] of [[1, 12], [4, 15], [12, 13], [14, 10], [10, 15]]) px(bx, X + a, Y + b, '#f29dbd'); shadowBlob(bx, X, Y, 6); drawSprite(bx, ox, treeSprite('cerejeira', 0), X, Y); },
     pine(bx, ox, X, Y, tx, ty) { shadowBlob(bx, X, Y, 5); drawSprite(bx, ox, pineSprite(0, Math.floor(H(tx, ty, 71) * 2)), X, Y); },
     spine(bx, ox, X, Y, tx, ty) { shadowBlob(bx, X, Y, 5); drawSprite(bx, ox, pineSprite(1, Math.floor(H(tx, ty, 71) * 2)), X, Y); },
+    cacto(bx, ox, X, Y, tx, ty) { shadowBlob(bx, X, Y, 4); drawSprite(bx, ox, objSpr.cacto(H(tx, ty, 71) > 0.5 ? 1 : 0), X, Y); },
+    palmeira(bx, ox, X, Y) { shadowBlob(bx, X, Y, 5); drawSprite(bx, ox, objSpr.palmeira(), X, Y); },
     deadtree(bx, ox, X, Y) { shadowBlob(bx, X, Y, 4); drawSprite(bx, ox, objSpr.deadtree(), X, Y); },
     mushtree(bx, ox, X, Y, tx, ty, m) { shadowBlob(bx, X, Y, 5); drawSprite(bx, ox, objSpr.mushtree(m && m.biome === 'cave' ? 1 : 0), X, Y); },
     bush(bx, ox, X, Y, tx, ty) { bx.drawImage(objSpr.bush(H(tx, ty, 72) > 0.8 ? 1 : 0), X, Y); },
@@ -460,6 +474,7 @@ const TArt = (() => {
     stonehouse: { top: '#3a3f52', top2: '#454b60', face: '#8a8f9e', face2: '#73788a', hi: '#a6abba', mort: '#5d6273' },
     tent: { top: '#5c4326', top2: '#6b4f2e', face: '#c9a86a', face2: '#b0905a', hi: '#e8d5a9', mort: '#8f6c3a' },
     palisade: { top: '#3e2731', top2: '#4a2f22', face: '#8f563b', face2: '#733e39', hi: '#b86f50', mort: '#5e3a24' },
+    arenito: { top: '#8a5f34', top2: '#9c7040', face: '#c9945a', face2: '#b07c46', hi: '#e8bd80', mort: '#96683a' },
     rockwall: { top: '#4e4438', top2: '#5c5244', face: '#85796a', face2: '#6e6355', hi: '#a89a88', mort: '#5e5446' },
   };
   function wallTile(bx, X, Y, tx, ty, m, styleKey) {
@@ -468,7 +483,7 @@ const TArt = (() => {
     const below = isW(tx, ty + 1);
     if (!below) { // face
       rect(bx, X, Y, 16, 16, S.face);
-      if (styleKey === 'mine' || styleKey === 'cave' || styleKey === 'rockwall' || styleKey === 'ice') {
+      if (styleKey === 'mine' || styleKey === 'cave' || styleKey === 'rockwall' || styleKey === 'ice' || styleKey === 'arenito') {
         for (let i = 0; i < 5; i++) { const a = Math.floor(H(tx, ty, 200 + i) * 13), b = 3 + Math.floor(H(tx, ty, 210 + i) * 11); rect(bx, X + a, Y + b, 3, 2, S.face2); px(bx, X + a, Y + b, S.hi); }
       } else if (styleKey === 'wood' || styleKey === 'palisade') {
         for (let i = 0; i < 16; i += 4) { vline(bx, X + i, Y + 3, Y + 15, S.mort); vline(bx, X + i + 1, Y + 3, Y + 15, S.hi); }

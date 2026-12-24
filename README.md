@@ -4,7 +4,7 @@
 
 # Eldoria: Os Selos do Vazio
 
-**RPG em pixel art com 12 classes, história completa e um mundo online para explorar masmorras com os amigos.**
+**RPG em pixel art com 12 classes, história completa e um mundo aberto online, com cidades, estradas, masmorras e trens, para explorar com os amigos.**
 
 Roda no navegador do computador e do celular, sem instalar nada. Com uma conta, que é opcional, o mesmo jogo segue com você nos dois.
 
@@ -51,9 +51,9 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 ## <img src="imagens/icones/grupo.png" alt="" width="24"> Jogar com os amigos
 
 1. Mande este link para todo mundo: **<https://lukebaumgarten4-prog.github.io/eldoria/>**
-2. Na tela inicial, cada um escolhe **Jogar online** e cria um personagem. Quem já tem um herói na história pode começar com uma cópia dele.
-3. Todos chegam ao **Bastião da Fenda**. Fique de frente para um amigo, aperte `E` e escolha **Convidar para o grupo**. Ele aperta `G` para aceitar. No celular, toque no amigo para abrir as mesmas opções, e ele toca em **Aceitar**.
-4. Saiam pelo portão sul e explorem. Quando alguém do grupo aperta `F` (no celular, **Lutar**) perto de um monstro, quem estiver por perto entra na mesma luta.
+2. Na tela inicial, cada um escolhe **Jogar online**, cria um personagem e responde "Em qual mundo?". Para jogarem juntos, escolham o **mesmo mundo**. Quem já tem um herói na história pode começar com uma cópia dele.
+3. No **Mundo aberto**, todos desembarcam em Porto Alvorada. Fique de frente para um amigo, aperte `E` e escolha **Convidar para o grupo**. Ele aperta `G` para aceitar. No celular, toque no amigo para abrir as mesmas opções, e ele toca em **Aceitar**.
+4. Peguem a estrada e explorem. Quando alguém do grupo aperta `F` (no celular, **Lutar**) perto de um monstro, quem estiver por perto entra na mesma luta.
 5. Quer dar um item ou ouro para um amigo? Abra a bolsa com `I` e clique em **Largar**: a coisa cai no chão. Ele chega perto e aperta `E` para pegar. No celular, toque no item, escolha **Largar no chão**, e o amigo toca na coisa.
 
 <table>
@@ -66,6 +66,42 @@ Você explora um mundo visto de cima, conversa com os moradores, aceita missões
 <td align="center">O grupo contra a chefe da primeira masmorra</td>
 </tr>
 </table>
+
+### Os dois mundos
+
+| | Mundo aberto | Bastião da Fenda |
+|---|---|---|
+| **Mapa** | um só, grande e contínuo: 6 regiões, 6 cidades e estradas | 4 regiões em volta de uma cidade |
+| **Masmorras** | 12 na beira das estradas, mais a Linha Sem Fim | 4, mais a Fenda Infinita |
+| **Para ir longe** | a pé ou de trem, pagando a passagem | Pedra de Viagem |
+| **Para achar um amigo** | uma seta mostra o caminho, e você vai até lá | dá para ir direto |
+| **Tamanho** | aventura longa, do nível 1 ao 20 | aventura mais curta |
+
+O personagem fica no mundo em que foi criado. Dá para ter um em cada.
+
+### Mundo aberto
+
+<div align="center">
+
+<img src="imagens/mundo-aberto.png" alt="Quatro cenas do mundo aberto: a estação de Porto Alvorada, o trem viajando, a entrada de uma masmorra e a praça de Nevália" width="860">
+
+</div>
+
+| Região | Níveis | Cidade | Masmorras |
+|---|:---:|---|---|
+| Campos de Alvorada | 1 a 4 | Porto Alvorada | Túnel Alagado, Porão dos Contrabandistas |
+| Mata Velha | 4 a 8 | Vila Ramagem | Raiz Oca, Templo Afundado |
+| Deserto de Âmbar | 8 a 11 | Miragem | Tumba do Sol, Palácio de Vidro |
+| Serra Branca | 11 a 14 | Nevália | Galerias de Gelo, Ninho dos Ventos |
+| Terras de Brasa | 14 a 17 | Forte Caldeira | Fornalha Viva, Forte Derretido |
+| Beira do Véu | 17 a 20 | Última Luz | Estação Fantasma, A Sétima Estação, Linha Sem Fim |
+
+- **Ninguém se teletransporta até outra pessoa.** Escolha o amigo no mapa ou na lista de jogadores, e uma seta aponta para onde ele está.
+- **O trem liga as seis cidades.** Compre a passagem no guichê da estação. Quanto mais longe, mais cara: de 110 a 370 de ouro. Durante a viagem, a paisagem muda até a cidade de destino, e quem embarca no mesmo trem aparece na janela.
+- **O mapa começa coberto.** Ele abre conforme você anda, e descobrir lugares novos dá experiência.
+- Quem cai numa luta, ou usa o Pergaminho de Retorno, acorda na última cidade que visitou.
+
+### Bastião da Fenda
 
 | Área | Níveis | Masmorra | Níveis |
 |---|:---:|---|:---:|
@@ -131,26 +167,15 @@ A classe não prende a aparência: cabelo, roupa, chapéu, cores e arma na mão 
 
 <a name="telas"></a>
 
-## <img src="imagens/icones/olho.png" alt="" width="24"> Telas
+## <img src="imagens/icones/mapa.png" alt="" width="24"> Telas
 
-<table>
-<tr>
-<td width="50%"><img src="imagens/batalha.png" alt="Batalha por turnos contra um golem e duas salamandras"></td>
-<td width="50%"><img src="imagens/habilidades.png" alt="Árvore de habilidades do mago, com três caminhos"></td>
-</tr>
-<tr>
-<td align="center"><b>Batalha por turnos</b>, com a ordem de quem joga no alto</td>
-<td align="center"><b>Árvore de habilidades</b>, com três caminhos por classe</td>
-</tr>
-<tr>
-<td width="50%"><img src="imagens/aparencia.png" alt="Tela de apelido e aparência, com chapéus e cores"></td>
-<td width="50%"><img src="imagens/conversa.png" alt="Conversa com Thalia na Aldeia da Lua"></td>
-</tr>
-<tr>
-<td align="center"><b>Apelido e aparência</b> do seu jeito</td>
-<td align="center"><b>Conversas</b> com retrato de cada morador</td>
-</tr>
-</table>
+<div align="center">
+
+<img src="imagens/telas.png" alt="Quatro telas: batalha por turnos, árvore de habilidades, apelido e aparência, e uma conversa" width="860">
+
+Batalha por turnos, árvore de habilidades, apelido e aparência do seu jeito, e conversas com retrato
+
+</div>
 
 <a name="controles"></a>
 
@@ -228,7 +253,7 @@ Com uma conta, você para no computador e continua no celular, do mesmo ponto. N
 
 <a name="baixar"></a>
 
-## <img src="imagens/icones/bolsa.png" alt="" width="24"> Baixar e jogar no computador
+## <img src="imagens/icones/escudo.png" alt="" width="24"> Baixar e jogar no computador
 
 No alto desta página, clique em **Code** e depois em **Download ZIP**. Extraia a pasta e abra o arquivo `index.html` com dois cliques. A história funciona sem internet; o modo online precisa dela.
 
@@ -275,12 +300,15 @@ Durante a exploração, o jogo esconde o mouse, e ele volta nas batalhas e nos m
 **Não consigo pegar o que meu amigo largou. Por quê?**<br>
 Se aparecer "só para o grupo de" e o nome dele, entre no grupo. Se vocês não veem nada no chão, alguém está com a versão antiga do jogo aberta: recarreguem a página.
 
+**Estou online, mas não encontro meu amigo. Por quê?**<br>
+Vejam se os dois personagens são do mesmo mundo: a lista de jogadores mostra onde cada pessoa está. Se um não aparece para o outro, recarreguem a página, porque alguém pode estar com a versão antiga.
+
 **O modo online não conecta. O que faço?**<br>
 Algumas redes de escola ou de trabalho bloqueiam esse tipo de conexão. Tente em outra rede.
 
 <a name="programar"></a>
 
-## <img src="imagens/icones/engrenagem.png" alt="" width="24"> Para quem programa
+## <img src="imagens/icones/pergaminho.png" alt="" width="24"> Para quem programa
 
 Eldoria é feito só com HTML, Canvas e JavaScript, sem bibliotecas. Os desenhos, a música e os efeitos sonoros são criados pelo próprio código.
 
@@ -297,7 +325,7 @@ imagens/         as imagens desta página
 | Comando | O que faz |
 |---|---|
 | `npm run build` | monta o `index.html` |
-| `npm test` | monta o jogo e confere regras, mapas, missões, combate, conta e modo online |
+| `npm test` | monta o jogo e confere regras, mapas, missões, combate, conta, modo online e mundo aberto |
 | `npm start` | liga o servidor de casa; depois é só abrir `http://localhost:8290` |
 
 É preciso ter o Node.js 22 ou mais novo. Não há nada para instalar com `npm install`.

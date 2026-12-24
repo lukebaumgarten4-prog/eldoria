@@ -288,9 +288,9 @@ function drawOnline(x, y, w, h) {
     u.img(G.R.Chars.one(g.look), 0, 0, 16, 24, x + 8, yy + 1, 1);
     u.text(u.fit(g.n, tw), x + 28, yy + 4, meu ? O.COR.grupo : u.C.ink);
     u.text(u.fit(G.S.Char.nameOf(g.cls, g.g) + ' nv ' + g.l, tw), x + 28, yy + 15, u.C.mute);
-    if (u.hover(x + 4, yy, tw + 24, rh - 2) && dentro) u.tip([{ t: g.n, c: meu ? O.COR.grupo : '#feae34' }, { t: G.S.Char.nameOf(g.cls, g.g) + ', nível ' + g.l }, { t: Mu.lugar(g.m) + (g.lutando ? ' (lutando)' : '') }].concat(g.fx ? [{ t: 'Recorde na Fenda: andar ' + g.fx, c: '#d68ee8' }] : []));
+    if (u.hover(x + 4, yy, tw + 24, rh - 2) && dentro) u.tip([{ t: g.n, c: meu ? O.COR.grupo : '#feae34' }, { t: G.S.Char.nameOf(g.cls, g.g) + ', nível ' + g.l }, { t: Mu.lugar(g.m, g.xy) + (g.lutando ? ' (lutando)' : '') }].concat(g.fx ? [{ t: 'Recorde na Fenda: andar ' + g.fx, c: '#d68ee8' }] : []));
     const b2 = x + lw - w2 - 11, b1 = b2 - w1 - 3;
-    if (meu) { if (u.btn(b1, yy + 5, w1, 16, 'Ir até', { dis: !!O.porQueNaoIr(g), tip: O.porQueNaoIr(g) || 'Ir até ' + g.n }) && dentro) { G.scene.pop(); O.irAte(g); } }
+    if (meu) { if (u.btn(b1, yy + 5, w1, 16, O.rotuloIr(g), { dis: !!O.porQueNaoIr(g), tip: O.porQueNaoIr(g) || O.dicaIr(g) }) && dentro) { G.scene.pop(); O.irAte(g); } }
     else if (u.btn(b1, yy + 5, w1, 16, 'Convidar', { dis: cheio, tip: 'Convidar para o seu grupo (até quatro pessoas)' }) && dentro) O.convida(g.pid);
     if (u.btn(b2, yy + 5, w2, 16, mudo ? 'Ouvir' : w2 < 50 ? 'Calar' : 'Silenciar', { sel: mudo, tip: mudo ? 'Voltar a ver as mensagens desta pessoa' : 'Deixar de ver as mensagens e os convites desta pessoa' }) && dentro) O.silencia(g, !mudo);
   }));
@@ -307,9 +307,9 @@ function drawOnline(x, y, w, h) {
   if (!m.length) u.wrap('Você está sem grupo. Convide alguém da lista, ou fique de frente para a pessoa e aperte E.', rx + 8, yy, rw - 16, u.C.ink2, { maxLines: 3 });
   else {
     for (const g of m) {
-      u.text(u.fit(g.n, rw - 76), rx + 8, yy, O.COR.grupo); u.text(u.fit(Mu.lugar(g.m), rw - 76), rx + 8, yy + 10, u.C.mute);
+      u.text(u.fit(g.n, rw - 76), rx + 8, yy, O.COR.grupo); u.text(u.fit(Mu.lugar(g.m, g.xy), rw - 76), rx + 8, yy + 10, u.C.mute);
       const por = O.porQueNaoIr(g);
-      if (u.btn(rx + rw - 58, yy + 1, 50, 16, 'Ir até', { dis: !!por, tip: por || 'Ir até ' + g.n })) { G.scene.pop(); O.irAte(g); return; }
+      if (u.btn(rx + rw - 58, yy + 1, 50, 16, O.rotuloIr(g), { dis: !!por, tip: por || O.dicaIr(g) })) { G.scene.pop(); O.irAte(g); return; }
       yy += 24;
     }
     if (u.btn(rx + 8, yy, 90, 16, 'Sair do grupo', { icon: 'exit', left: 1 })) Mu.sairDoGrupo();
@@ -371,7 +371,88 @@ function lugares() {
     return { n: tema ? T.n : T.name, nv, qtd: n, aqui, visto, dentro: tema && tema !== 'fx' };
   });
 }
+// ------------------------------------------------------------ o mapa do mundo aberto
+// uma casa = um ponto, com névoa por cima do que ainda não vi. Dois tamanhos: o mundo inteiro ou só em volta de mim
+const CHAO_MAPA = { grass: '#5a9e4b', grass2: '#3e7f45', cgrass: '#54426a', dirt: '#c29a66', cobble: '#a4a4b0', sand: '#e6d098', water: '#3f8fd0', deep: '#2a6fb0', snow: '#e8eef6', rock: '#8a7c70', ash: '#54465a', voidpool: '#8a4bd1', lava: '#f77622', bridge: '#9a6a3e', ice: '#bfe6f2', stone: '#5f6a80', plank: '#a9743f', obsidian: '#2e2240', void: '#0a0710' };
+let carta = null, cartaCena = null, longe = false; // longe: mostra o mundo inteiro
+G.R.aoPerder(() => { carta = cartaCena = null; });
+function base() {
+  if (carta) return carta; const Ab = G.S.Aberto, m = Ab.mapa(), { c, x } = G.R.mkCanvas(Ab.W, Ab.H), O2 = G.D.OBJ, telha = ['', '#c0503f', '#f0e0c0', '#6b4527'];
+  const esc = (h) => { const n = parseInt(h.slice(1), 16); return 'rgb(' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.68)) + ')'; }, memo = {};
+  for (let j = 0; j < Ab.H; j++) for (let i = 0; i < Ab.W; i++) {
+    let k = CHAO_MAPA[m.gAt(i, j)] || '#5f6a80'; const o = m.objAt(i, j), b = m.bAt(i, j);
+    if (b) k = telha[b] || '#c0503f'; else if (o === 'rail') k = '#2a2030'; else if (o === 'cliff') k = '#4e4438'; else if (o === 'wall') k = '#c0cbdc'; else if (o && O2[o] && O2[o].solid) k = memo[k] || (memo[k] = esc(k));
+    x.fillStyle = k; x.fillRect(i, j, 1, 1);
+  }
+  return (carta = c);
+}
+// a carta com a névoa, já no tamanho da tela. Só é refeita quando a névoa, o tamanho ou o lugar muda
+function cena(x0, y0, w0, h0, W, H) {
+  const Ab = G.S.Aberto, k = [x0, y0, w0, h0, W, H, G.st.on.vis].join(); if (cartaCena && cartaCena.k === k) return cartaCena.c;
+  let t = cartaCena; if (!t || t.c.width !== W || t.c.height !== H) { if (t) t.c.width = 1; const n = G.R.mkCanvas(W, H); t = { c: n.c, x: n.x }; }
+  const x = t.x, e = W / w0, vis = Ab.vistos(), Q = Ab.CEL; t.k = k; x.imageSmoothingEnabled = e < 1; x.fillStyle = '#1b2438'; x.fillRect(0, 0, W, H); x.drawImage(base(), x0, y0, w0, h0, 0, 0, W, H);
+  for (let j = Math.floor(y0 / Q); j * Q < y0 + h0; j++) for (let i = Math.floor(x0 / Q); i * Q < x0 + w0; i++) if (!vis[j * Ab.LX8 + i]) { const a = Math.round((i * Q - x0) * e), b = Math.round((j * Q - y0) * e), c = Math.round((i * Q + Q - x0) * e), d = Math.round((j * Q + Q - y0) * e); x.fillStyle = (i + j) % 2 ? '#b89a6a' : '#b29464'; x.fillRect(a, b, c - a, d - b); }
+  cartaCena = t; return t.c;
+}
+function cartaAberta(x, y, mw, h) {
+  const u = U(), Ab = G.S.Aberto, Mu = G.S.Mundo, marcas = [], [px, py] = Ab.meuPonto(), T = G.D.MASMORRAS, vis = Ab.vistos();
+  u.panel(x, y, mw, h, 'inset'); const bw = u.toque ? 74 : 62, bh = u.toque ? 22 : 14;
+  u.text(u.fit(G.SC.explore.nome(), mw - bw - 18), x + 8, y + (u.toque ? 8 : 5), u.C.gold);
+  if (u.btn(x + mw - bw - 3, y + 2, bw, bh, longe ? 'De perto' : 'Mundo todo')) longe = !longe;
+  const X0 = x + 3, Y0 = y + bh + 4, W0 = mw - 6, H0 = h - bh - 7; let e, w0, h0, x0, y0;
+  if (longe) { e = Math.min(W0 / Ab.W, H0 / Ab.H); w0 = Ab.W; h0 = Ab.H; x0 = y0 = 0; }
+  else { e = 2; w0 = Math.min(Ab.W, Math.floor(W0 / e)); h0 = Math.min(Ab.H, Math.floor(H0 / e)); x0 = clamp(Math.round(px - w0 / 2), 0, Ab.W - w0); y0 = clamp(Math.round(py - h0 / 2), 0, Ab.H - h0); }
+  const W = Math.floor(w0 * e), H = Math.floor(h0 * e), ox = Math.round(X0 + (W0 - W) / 2), oy = Math.round(Y0 + (H0 - H) / 2);
+  const KW = Math.round(W * u.k), KH = Math.round(H * u.k); u.img(cena(x0, y0, w0, h0, KW, KH), 0, 0, KW, KH, ox, oy, 1 / u.k);
+  const viu = (a, b) => !!vis[(b >> 3) * Ab.LX8 + (a >> 3)], pos = (a, b) => [Math.round(ox + (a + 0.5 - x0) * e), Math.round(oy + (b + 0.5 - y0) * e)], dentro = (a, b) => a >= ox + 2 && b >= oy + 2 && a < ox + W - 2 && b < oy + H - 2;
+  const ponto = (a, b, c, t, r, vai, forma) => {
+    const [X, Y] = pos(a, b); r = r || 2; if (!dentro(X, Y)) return;
+    if (forma === 'porta') { u.rect(X - 3, Y - 4, 7, 7, '#0f0b14'); u.rect(X - 2, Y - 3, 5, 5, c); u.rect(X - 1, Y - 1, 3, 3, '#0f0b14'); }
+    else { u.rect(X - r - 1, Y - r - 1, r * 2 + 3, r * 2 + 3, '#0f0b14'); u.rect(X - r, Y - r, r * 2 + 1, r * 2 + 1, c); }
+    if (t) { marcas.push([X, Y, t, c, vai]); if (u.hover(X - r - 2, Y - r - 2, r * 2 + 5, r * 2 + 5)) { u.tip(t); if (!u.toque && u.mpress && !u.consumed && vai) { u.consumed = true; segueOnde(vai); } } }
+  };
+  for (const s of G.D.MAPS[Ab.ID].ents) {
+    if (s.t === 'warp') { const tm = Object.keys(T).find((k) => T[k].porta && T[k].porta[0] === Ab.ID && Math.abs(T[k].porta[1] - s.x) < 3 && Math.abs(T[k].porta[2] - s.y) < 4); if (tm && viu(s.x, s.y)) ponto(s.x + 0.5, s.y, '#d68ee8', T[tm].n + (T[tm].lvl ? ' (nível ' + T[tm].lvl[0] + ' a ' + T[tm].nvChefe + ')' : ''), 2, { x: s.x, y: s.y + 1, n: T[tm].n }, 'porta'); }
+    else if (s.t === 'save' && viu(s.x, s.y)) ponto(s.x, s.y, '#2ce8f5', 'Estátua: recupera vida e energia', 1, { x: s.x, y: s.y, n: 'Estátua' });
+  }
+  for (const c of Ab.CID) { const cx = c.x + 22, cy = c.y + 17, v = { x: c.x + Ab.CHEGA[0], y: c.y + Ab.CHEGA[1], n: c.n }; ponto(cx, cy, '#feae34', c.n + ' (nível ' + c.lvl + ')', 3, v); const [X, Y] = pos(cx, cy), t = longe && u.toque ? c.n.split(' ').pop() : c.n, tw = u.tw(t); if (dentro(X, Y)) { const a = clamp(Math.round(X - tw / 2), ox + 2, ox + W - tw - 2); u.alpha(0.75, () => u.rect(a - 2, Y + 5, tw + 4, 11, '#120d1a')); u.text(t, a, Y + 6, u.C.gold2); } }
+  for (const a of Ab.alvos()) ponto(a.x, a.y, a.main ? '#fee761' : '#f4ecd8', a.t + ': ' + a.n, 2, { q: a.q });
+  for (const g of Mu.gente.values()) { const p = Ab.acha(g); if (g.ab && p.x != null) ponto(p.x, p.y, Mu.doGrupo(g.pid) ? G.On.COR.grupo : '#ffffff', g.n + ' (nível ' + g.l + ')', 2, { pid: g.pid }); }
+  const gu = Ab.guia; if (gu && gu.x != null && Math.floor(G.time * 3) % 2) ponto(gu.x, gu.y, '#5fd3c7', null, 2);
+  if (Math.floor(G.time * 2.5) % 3) { const [X, Y] = pos(px, py); if (dentro(X, Y)) { u.rect(X - 4, Y - 1, 9, 3, '#0f0b14'); u.rect(X - 1, Y - 4, 3, 9, '#0f0b14'); u.rect(X - 3, Y, 7, 1, '#e43b44'); u.rect(X, Y - 3, 1, 7, '#e43b44'); } }
+  return marcas;
+}
+// a seta passa a apontar para lá; escolher de novo devolve a seta à missão
+const mesmoGuia = (v) => { const g = G.S.Aberto.guia; return !!g && (v.pid ? g.pid === v.pid : v.q ? g.q === v.q : g.x === v.x && g.y === v.y); };
+function segueOnde(v) { const ja = mesmoGuia(v), Ab = G.S.Aberto; Ab.segue(ja ? null : v); G.A.sfx('confirm'); G.notify(ja ? 'A seta voltou para a sua missão.' : 'A seta agora mostra o caminho.', '#5fd3c7', 'map'); }
+// o que vai na lista ao lado do mapa: { t (título) } ou { n, d (à direita), c, vai, sel }
+function listaAberta() {
+  const Ab = G.S.Aberto, st = G.st, Mu = G.S.Mundo, T = G.D.MASMORRAS, [px, py] = Ab.meuPonto(), aq = Ab.codigo(px, py), L = [{ t: 'Cidades', d: aq >= 6 ? 'trem daqui' : 'nível' }], C = U().C, gente = [...Mu.gente.values()].filter((g) => g.ab), eu = aq >= 6 && st.world.map === Ab.ID ? aq - 6 : -1;
+  for (const c of Ab.CID) L.push({ n: c.n, d: eu === c.i ? 'aqui' : aq >= 6 ? fmtGold(Ab.preco(aq - 6, c.i)) + ' ouro' : 'nv ' + c.lvl, c: eu === c.i ? C.gold2 : st.world.visited[c.id] ? C.ink : C.mute, vai: { x: c.x + Ab.CHEGA[0], y: c.y + Ab.CHEGA[1], n: c.n } });
+  const al = Ab.alvos(); if (al.length) { L.push({ t: 'Missões' }); for (const a of al.slice(0, 8)) L.push({ n: a.t, d: Math.round(Math.hypot(a.x - px, a.y - py)) + ' m', c: a.main ? C.gold : C.ink, vai: { q: a.q } }); }
+  L.push({ t: gente.length ? 'Pessoas no mundo aberto' : 'Ninguém mais no mundo aberto' });
+  for (const g of gente.sort((a, b) => (Mu.doGrupo(b.pid) ? 1 : 0) - (Mu.doGrupo(a.pid) ? 1 : 0)).slice(0, 20)) L.push({ n: g.n, d: Mu.lugar(g.m, g.xy), c: Mu.doGrupo(g.pid) ? G.On.COR.grupo : C.ink, vai: { pid: g.pid } });
+  const M2 = Object.keys(T).filter((k) => T[k].porta && T[k].porta[0] === Ab.ID && (Ab.vistos()[(T[k].porta[2] >> 3) * Ab.LX8 + (T[k].porta[1] >> 3)] || Object.keys(st.on.chefes).some((q) => q.startsWith(k + '_') || q === k)));
+  L.push({ t: 'Masmorras', d: M2.length + ' de ' + Object.keys(T).filter((k) => T[k].porta && T[k].porta[0] === Ab.ID).length }); for (const k of M2) L.push({ n: T[k].n, d: T[k].lvl ? 'nv ' + T[k].lvl[0] + '–' + T[k].nvChefe : 'andar ' + (st.on.melhor | 0), c: C.ink, vai: { x: T[k].porta[1], y: T[k].porta[2], n: T[k].n } });
+  for (const q of L) if (q.vai) q.sel = mesmoGuia(q.vai);
+  return L;
+}
+const DICA_MAPA = 'Escolha um lugar, uma missão ou uma pessoa e a seta mostra o caminho. Para ir longe mais rápido, pegue o trem na estação.';
+function mapaAberto(x, y, w, h) {
+  const u = U(), lw = 196, mw = w - lw - 6, lx = x + mw + 6, L = listaAberta(), nh = u.wrapH(DICA_MAPA, lw - 16) + 8, hh = h - nh - 4;
+  (G.st.world.map === G.S.Aberto.ID ? cartaAberta : planta)(x, y, mw, h);
+  u.panel(lx, y, lw, h, 'inset'); const off = u.scroll('lugares', lx + 2, y + 3, lw - 4, hh, L.length * 13 + 4);
+  u.clip(lx + 2, y + 3, lw - 4, hh, () => L.forEach((q, i) => {
+    const yy = y + 5 + i * 13 - off; if (yy < y - 12 || yy > y + hh) return;
+    if (q.t) { u.text(q.t, lx + 8, yy, u.C.gold); if (q.d) u.text(q.d, lx + lw - 12, yy, u.C.mute, { align: 'right' }); return; }
+    if (q.sel) u.rect(lx + 4, yy - 2, lw - 12, 12, '#1d3a40'); else if (u.hover(lx + 4, yy - 2, lw - 12, 12)) u.rect(lx + 4, yy - 2, lw - 12, 12, u.C.btnH);
+    const d = u.fit(String(q.d || ''), 86); u.text(u.fit(q.n, lw - 30 - u.tw(d)), lx + 10, yy, q.sel ? '#5fd3c7' : q.c); u.text(d, lx + lw - 12, yy, u.C.mute, { align: 'right' });
+    if (u.click(lx + 4, yy - 2, lw - 12, 12)) segueOnde(q.vai);
+  }));
+  u.hr(lx + 8, y + h - nh, lw - 16); u.wrap(DICA_MAPA, lx + 8, y + h - nh + 5, lw - 16, u.C.mute);
+}
 function drawMapaOnline(x, y, w, h) {
+  if (G.st.on.ab) { mapaAberto(x, y, w, h); return; }
   const u = U(), lw = 184, mw = w - lw - 6;
   planta(x, y, mw, h);
   const lx = x + mw + 6;
@@ -642,6 +723,7 @@ MN.draw = function () {
 };
 // o que a versão de celular (38-toque-menu.js) usa daqui
 MN.E = {
+  cartaAberta, listaAberta, segueOnde, DICA_MAPA,
   get abas() { return online() ? TABS_O : TABS_H; }, get tab() { return tab; }, set tab(v) { tab = v; confirmQuit = false; sysView = 'main'; },
   get c() { return sel(); }, set c(c) { selId = c.id; U().resetScroll('inv'); }, get cat() { return invCat; }, set cat(k) { invCat = k; U().resetScroll('inv'); },
   get vista() { return confirmQuit ? 'sair' : sysView; }, set vista(v) { confirmQuit = v === 'sair'; sysView = v === 'sair' ? 'main' : v; U().resetScroll('sis'); },

@@ -230,7 +230,7 @@ const Guild = (() => {
       const id = 'ct_' + uid('');
       const n = G.RNG.int(t.n[0], t.n[1]);
       const lvl = t.lvl + Math.floor(g.rank / 2);
-      const def = { n: t.t, type: 'guild', lvl, town, gpts: t.pts || 1, d: t.d.replace('{n}', n), stages: [t.kind === 'kill' ? { t: t.obj.replace('{n}', n), kill: t.mon, n, next: 'turnin' } : { t: t.obj.replace('{n}', n), item: t.item, n, next: 'turnin' }, { t: 'Volte ao quadro da guilda em ' + G.D.MAPS[town].name + '.' }], rew: { gold: Math.round((t.gold || 30) * n * (1 + g.rank * 0.25)), xp: Math.round((t.xp || 25) * n * (1 + g.rank * 0.2)) }, tpl: t.id, kind: t.kind, item: t.item, cnt: n };
+      const def = { n: t.t, type: 'guild', lvl, town, gpts: t.pts || 1, d: t.d.replace('{n}', n), stages: [t.kind === 'kill' ? { t: t.obj.replace('{n}', n), kill: t.mon, n, next: 'turnin' } : { t: t.obj.replace('{n}', n), item: t.item, n, next: 'turnin' }, { t: 'Volte ao quadro da guilda em ' + (G.D.CIDADES[town] || G.D.MAPS[town]).name + '.' }], rew: { gold: Math.round((t.gold || 30) * n * (1 + g.rank * 0.25)), xp: Math.round((t.xp || 25) * n * (1 + g.rank * 0.2)) }, tpl: t.id, kind: t.kind, item: t.item, cnt: n };
       // quando atinge o objetivo de matar, passa para "entregar"
       def.stages[0].next = undefined;
       G.D.QUESTS[id] = def; g.defs[id] = def;

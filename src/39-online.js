@@ -88,7 +88,7 @@ const On = (() => {
   // ------------------------------------------------------------ ganchos da exploração
   function noMapa(spec) {
     Mu().mapa(spec);
-    if (Ol().chegou(spec.id) && G.st.on.melhor > 1) G.notify('Novo recorde na Fenda Infinita: andar ' + G.st.on.melhor + '!', '#fee761', 'star');
+    if (Ol().chegou(spec.id) && G.st.on.melhor > 1) G.notify('Novo recorde na ' + (G.st.on.ab ? 'Linha Sem Fim' : 'Fenda Infinita') + ': andar ' + G.st.on.melhor + '!', '#fee761', 'star');
   }
   const novoDia = (mapa) => Ol().dia() !== G.st.on.dia && !Dg().le(mapa);
   function estatua(id) {
@@ -111,7 +111,7 @@ const On = (() => {
     if (!meu) ops.push(['Convidar para o grupo', [['fn', () => { convida(g.pid); }]]]);
     ops.push(['Dar alguma coisa', [['fn', () => { dar = true; }]]]);
     ops.push([mudo ? 'Voltar a ouvir' : 'Silenciar', [['fn', () => { silencia(g, !mudo); }]]], ['Nada', [['end']]]);
-    const t = G.S.Char.nameOf(g.cls, g.g) + ', nível ' + g.l + '. ' + (meu ? 'Está no seu grupo.' : g.gr ? 'Já está em um grupo.' : 'Está sem grupo.') + (g.fx ? ' Recorde na Fenda Infinita: andar ' + g.fx + '.' : '');
+    const t = G.S.Char.nameOf(g.cls, g.g) + ', nível ' + g.l + '. ' + (meu ? 'Está no seu grupo.' : g.gr ? 'Já está em um grupo.' : 'Está sem grupo.') + (g.fx ? ' Recorde na ' + (g.ab ? 'Linha Sem Fim' : 'Fenda Infinita') + ': andar ' + g.fx + '.' : '');
     G.SC.explore.runScript([['say', 'pessoa', t], ['choice', ops]], { who: 'pessoa', name: g.n, look: g.look }, () => {
       if (!dar) return;
       const E = G.SC.menu.E, cheia = E.naCat(E.cat).some(Chao.podeLargar) || E.CATS.map((q) => q[0]).find((k) => E.naCat(k).some(Chao.podeLargar)); if (cheia && cheia !== true) E.cat = cheia; // já mostra algo que dá para largar
@@ -167,12 +167,22 @@ const On = (() => {
   }
   // devolve o motivo de não poder ir, ou null
   function porQueNaoIr(g) {
+    if (G.st.on.ab) return g.ab === false ? 'Está em outro mundo.' : null; // aqui ninguém se teletransporta: o botão só mostra o caminho
+    if (g.ab) return 'Está em outro mundo.';
     if (!g.m) return 'Não sei onde essa pessoa está.';
     const D = Dg().le(g.m); if (D && D.dia !== Ol().dia()) return 'Essa masmorra é de outro dia.';
     if (g.m === G.st.world.map && !Mu().outros.has(g.pid)) return 'Vocês estão no mesmo lugar.';
     return null;
   }
+  // no mundo aberto: a seta passa a apontar para a pessoa
+  function mostraCaminho(g) {
+    const Ab = G.S.Aberto, ja = Ab.guia && Ab.guia.pid === g.pid; Ab.segue(ja ? null : { pid: g.pid });
+    G.notify(ja ? 'A seta voltou para a sua missão.' : 'A seta mostra o caminho até ' + g.n + '. Dá para ir a pé ou de trem.', COR.grupo, 'map'); G.A.sfx('confirm'); return true;
+  }
+  const rotuloIr = (g) => (!G.st.on.ab ? 'Ir até' : G.S.Aberto.guia && G.S.Aberto.guia.pid === g.pid ? 'Parar' : 'Caminho');
+  const dicaIr = (g) => (G.st.on.ab ? 'A seta mostra o caminho até ' + g.n : 'Ir até ' + g.n);
   function irAte(g) {
+    if (G.st.on.ab) return mostraCaminho(g);
     const por = porQueNaoIr(g); if (por) { G.notify(por, '#e43b44'); return false; }
     const o = g.m === G.st.world.map && Mu().outros.get(g.pid), p = o ? [o.x, o.y, o.dir] : chegada(g.m);
     if (!p) { G.notify('Não encontrei o caminho até lá.', '#e43b44'); return false; }
@@ -301,14 +311,30 @@ const On = (() => {
   function meuGrupo(y, mapa) {
     const u = U();
     for (const g of Mu().membros()) {
-      const fora = g.m !== mapa, h = fora ? 32 : 21;
+      const o = Mu().outros.get(g.pid), P = G.SC.explore.player(), fora = g.m !== mapa || (G.st.on.ab && (!o || Math.max(Math.abs(o.x - P.x), Math.abs(o.y - P.y)) > 18)), h = fora ? 32 : 21;
       u.alpha(0.82, () => u.rect(4, y, 112, h, '#120d1a'));
       u.text(u.fit(g.n, 72), 8, y + 2, g.hp > 0 ? COR.grupo : u.C.bad); u.text('Nv ' + g.l, 113, y + 2, u.C.mute, { align: 'right' });
       if (g.lutando) G.Icons.draw('swords', 78, y);
       u.bar(8, y + 13, 105, 5, g.hp, g.max, g.hp / g.max < 0.3 ? '#e43b44' : '#63c74d');
-      if (fora) u.text(u.fit(Mu().lugar(g.m), 104), 8, y + 20, u.C.mute);
+      if (fora) u.text(u.fit(Mu().lugar(g.m, g.xy), 104), 8, y + 20, u.C.mute);
       y += h + 2;
     }
+  }
+  // mundo aberto: para onde ir. Uma etiqueta com nome e distância, e uma setinha girando em volta do herói
+  function seta(o) {
+    const r = G.S.Aberto.rumo(); if (!r || o.w < 70) return;
+    const u = U(), n = r.d == null ? '' : r.d + ' m', wn = u.tw(n), tx = r.n + (r.pid && r.sub && r.d != null ? '' : ''), w = Math.min(o.w, u.tw(tx) + wn + 30);
+    u.alpha(0.82, () => u.rect(o.x, o.y, w, 13, '#120d1a')); u.rect(o.x, o.y, 2, 13, r.cor);
+    if (r.d != null) ponta(u, o.x + 10, o.y + 6, r.dx, r.dy, 4, r.cor);
+    u.text(u.fit(tx, w - wn - 26), o.x + 18, o.y + 2, r.cor); u.text(n, o.x + w - 4, o.y + 2, u.C.ink2, { align: 'right' });
+    if (r.d == null || r.dentro || !o.top) return;
+    if (r.d <= 7) { const [x, y] = o.toUI(r.x * 16 + 8, r.y * 16 - 14), q = Math.round(Math.sin(G.time * 6) * 2); for (let i = 0; i < 5; i++) { u.rect(x - 5 + i, y - 8 + i + q, 11 - i * 2, 1, r.cor); } return; }
+    const [x, y] = o.toUI(o.P.px + 8, o.P.py + 4), L = Math.hypot(r.dx, r.dy), k = 30 * G.Render.S / G.Render.K + Math.sin(G.time * 4) * 2; ponta(u, x + (r.dx / L) * k, y + (r.dy / L) * k, r.dx, r.dy, 5, r.cor, 1);
+  }
+  // triângulo de pixels virado para (dx, dy)
+  function ponta(u, cx, cy, dx, dy, t, cor, borda) {
+    const L = Math.hypot(dx, dy) || 1, a = dx / L, b = dy / L, em = (x, y, f) => { const p = x * a + y * b, q = Math.abs(-x * b + y * a); return p > -t * 0.7 - f && p < t + f * 1.5 && q < (t - p) * 0.62 + f; };
+    for (const [f, c] of borda ? [[1, '#0f0b14'], [0, cor]] : [[0, cor]]) for (let y = -t - 2; y <= t + 2; y++) { let i = null; for (let x = -t - 2; x <= t + 3; x++) { const s = x < t + 3 && em(x, y, f); if (s && i == null) i = x; if (!s && i != null) { u.rect(Math.round(cx) + i, Math.round(cy) + y, x - i, 1, c); i = null; } } }
   }
   // bolinha da conexão e quantas pessoas estão no mundo
   function conexao(x, y) {
@@ -425,7 +451,7 @@ const On = (() => {
   }
 
   return {
-    COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, outroAparelho, ocupado, noMapa, novoDia, estatua, quemEsta, pessoa, quemPega, larga, querLargar, recolhe, pega, nomeEm, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
+    COR, jogando, larguraConversa: () => (jogando() ? conversaW : 0), abreSaguao, fechaSaguao, vigia, movimento, entra, sai, outroAparelho, ocupado, noMapa, novoDia, seta, ponta, rotuloIr, dicaIr, estatua, quemEsta, pessoa, quemPega, larga, querLargar, recolhe, pega, nomeEm, convida, aceita, silencia, irAte, porQueNaoIr, chegada,
     abreFala, escFala, linhas, escreve, corFala, conexao, hud, hudCel, balaoEm, falando, conexaoCel, conviteCel, hudLuta, hudLutaCel, mmss, horas, procuraPartilha, temPartilha, botaoPartilha,
     get aba() { return aba; }, herda(a) { if (/^[a-z0-9]{4,12}$/.test(a)) aba = a; }, // a página recarregou sozinha: continua sendo a mesma aba
     get rascunho() { return rascunho; }, get perdeu() { const t = perdeu; perdeu = ''; return t; },

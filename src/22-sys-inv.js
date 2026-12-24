@@ -247,7 +247,7 @@ const Inv = (() => {
     const b = G.D.ITEMS[id], u = b.use;
     if (!u || b.battleOnly) return null;
     const S = G.S.Char.stats(c);
-    if (u.recall) { const t = G.st.world.lastTown; if (!t) return null; remove(id, 1); G.emit('recall', t); return 'Você é envolvido por uma luz e volta para ' + G.D.MAPS[t.map].name + '.'; }
+    if (u.recall) { const t = G.st.world.lastTown; if (!t) return null; remove(id, 1); G.emit('recall', t); return 'Você é envolvido por uma luz e volta para ' + (t.n || G.D.MAPS[t.map].name) + '.'; }
     if (u.healPctOut) { remove(id, 1); for (const m of G.S.Party.members()) if (!m.ko) { const s = G.S.Char.stats(m); m.hp = Math.min(s.maxHp, m.hp + Math.ceil(s.maxHp * u.healPctOut)); } return 'A party descansa e come.'; }
     if (u.revive) { if (!c.ko) return null; remove(id, 1); c.ko = false; c.hp = Math.max(1, Math.ceil(S.maxHp * u.revive)); return c.name + ' voltou a lutar!'; }
     if (c.ko) return null;

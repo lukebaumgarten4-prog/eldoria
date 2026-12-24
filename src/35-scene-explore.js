@@ -17,7 +17,10 @@ const W = () => G.st.world;
 const Sc = () => G.S.Script;
 const keyOf = (e) => M.id + ':' + e.id;
 const on = () => !!(G.st && G.st.online); // mundo online: outros jogadores, monstros que voltam, sem salvar à mão
-const Mu = () => G.S.Mundo, Ch = () => G.S.Chao;
+const Mu = () => G.S.Mundo, Ch = () => G.S.Chao, Ab = () => G.S.Aberto;
+// mapa grande (mundo aberto): 'ents' guarda só o que está por perto; 'todos' tem o resto. aq: a região ou cidade em que estou
+let todos = null, jan = [0, 0], aq = null, tom = null, pendTrem = null;
+const nomeAqui = () => (aq ? aq.n : M.name), regiaoAqui = () => (aq ? aq.sub : M.spec.region || '');
 EX.wait = null;
 
 // ------------------------------------------------------------ carregamento
@@ -46,7 +49,7 @@ function loadMap(id, x, y, dir) {
   P = { x, y, px: x * 16, py: y * 16, dir: dir == null ? 0 : dir, moving: false, prog: 0, fx: x, fy: y, tx: x, ty: y, step: 0, turnT: 0 };
   W().x = x; W().y = y; W().dir = P.dir;
   if (first) visitKilled = new Set();
-  buildEnts();
+  aq = null; buildEnts();
   if (on() && (juntoDe || (spec.start && x === spec.start[0] && y === spec.start[1] && !G.S.Dungeon.le(id)))) { // quem chega não nasce em cima de quem já está ali
     [x, y] = perto(x, y, juntoDe ? 1 : 3);
     Object.assign(P, { x, y, px: x * 16, py: y * 16, fx: x, fy: y, tx: x, ty: y }); W().x = x; W().y = y;
@@ -56,7 +59,8 @@ function loadMap(id, x, y, dir) {
   trail = [];
   G.Render.amb.length = 0; G.Render.parts.length = 0;
   const mu = musicFor(spec); if (mu) G.A.music(mu);
-  if (first) {
+  if (spec.aberto) ondeEstou(true);
+  else if (first) {
     banner = { name: spec.name, sub: spec.region || '', t: 0, de: performance.now() };
     G.S.Quest.discover(id);
     if (spec.town) { W().lastTown = { map: id, x, y }; W().towns[id] = 1; G.S.Save.auto(true); }
@@ -69,8 +73,26 @@ function loadMap(id, x, y, dir) {
   }
   return true;
 }
+// só no mundo aberto: que lugar é este? Mudou, aparece o nome, e a música e a luz mudam junto
+function ondeEstou(chegando) {
+  Ab().enxerga(P.x, P.y);
+  const cod = Ab().codigo(P.x, P.y); if (aq && aq.cod === cod) return;
+  const era = aq, st = G.st; aq = Ab().lugar(cod);
+  if (era && era.c && !aq.c && aq.cod === era.c.reg && G.S.Net.agora() - (era.vi || 0) < 4000) { aq.vi = era.vi; } // entrou e saiu da cidade num instante
+  else { banner = { name: aq.n, sub: aq.sub, t: 0, de: performance.now() }; if (aq.music) G.A.music(aq.music); }
+  aq.vi = G.S.Net.agora(); if (chegando) tom = null;
+  const id = aq.c ? aq.c.id : 'ab_' + aq.R.k, nova = !W().visited[id]; W().visited[id] = 1;
+  if (nova && st.quests.ab1) { G.notify('Lugar descoberto: ' + aq.n, '#5fd3c7', 'map'); G.S.Party.giveXP(aq.c ? 25 + aq.c.lvl * 30 : 15 + aq.R.lvl[0] * 20, true); }
+  if (aq.c) { st.on.cid = aq.c.i; const c = Ab().casa(); W().lastTown = { map: c.map, x: c.x, y: c.y, n: c.n }; if (era || nova) G.S.Save.auto(true); }
+  Mu().perfil();
+}
+// o que está perto de mim no mapa grande
+function janela() {
+  if (!todos) return; const rx = Math.ceil(G.Render.vw / 32) + 9, ry = Math.ceil(G.Render.vh / 32) + 9; jan = [P.x, P.y];
+  ents = todos.filter((e) => e.ox + e.w > P.x - rx && e.ox < P.x + rx && e.oy + e.h > P.y - ry && e.oy < P.y + ry);
+}
 function buildEnts() {
-  ents = [];
+  ents = []; todos = null;
   for (const s of M.spec.ents || []) {
     const p = G.S.World.entPos(M, s); if (!p) continue;
     const e = { s, id: s.id, t: s.t, x: p[0], y: p[1], ox: p[0], oy: p[1], px: p[0] * 16, py: p[1] * 16, dir: s.dir || 0, w: s.w || 1, h: s.h || 1, wt: 1 + Math.random() * 3, mv: null, step: 0 };
@@ -93,6 +115,7 @@ function buildEnts() {
     if (st && st.mx != null) { e.x = st.mx; e.y = st.my; e.px = e.x * 16; e.py = e.y * 16; e.ox = e.x; e.oy = e.y; }
     ents.push(e);
   }
+  if (M.grande) { todos = ents; janela(); }
   refresh();
 }
 function visiveis() {
@@ -186,7 +209,7 @@ function startBattle(enc, cb) {
   G.Render.startTrans('battle', 0.9, () => {
     EX.wait = (res) => { busy = false; refresh(); cb && cb(res); };
     banner = null;
-    G.scene.push(G.SC.battle, Object.assign({ biome: M.spec.bbiome || M.biome, map: M.id }, enc));
+    G.scene.push(G.SC.battle, Object.assign({ biome: aq ? aq.bbiome : M.spec.bbiome || M.biome, map: M.id }, enc));
   });
 }
 EX.startBattle = (enc, cb) => startBattle(enc, cb);
@@ -217,12 +240,12 @@ function lutaOnline(e) {
     const rede = Mu().abre();
     EX.wait = (res) => { busy = false; refresh(); fimOnline(e, res); };
     banner = null;
-    G.scene.push(G.SC.battle, { biome: M.spec.bbiome || M.biome, map: M.id, group: e.s.group, boss: !!e.s.boss, ent: e.id, music: e.s.boss ? 'chefe' : 'batalha', rede });
+    G.scene.push(G.SC.battle, { biome: aq ? aq.bbiome : M.spec.bbiome || M.biome, map: M.id, group: e.s.group, boss: !!e.s.boss, ent: e.id, music: e.s.boss ? 'chefe' : 'batalha', rede });
   });
 }
 function fimOnline(e, res) {
   if (res === 'win') { mundoVivo(0); if (e.s.after) runScript(e.s.after, { ent: e.id }, () => G.S.Save.auto(true)); }
-  else if (res === 'lose') { const s = G.D.MAPS[G.S.Online.HUB].start; warpTo(G.S.Online.HUB, s[0], s[1], s[2] || 0); G.notify('Você acorda no Bastião da Fenda.', '#c9b896'); }
+  else if (res === 'lose') { const c = G.S.Online.casa(); warpTo(c.map, c.x, c.y, c.dir); G.notify('Você acorda ' + (G.st.on.ab ? 'em ' : 'no ') + c.n + '.', '#c9b896'); }
 }
 function fumaca(e) { for (let k = 0; k < 14; k++) G.Render.spawn({ x: e.px + 8, y: e.py + 4, vx: (Math.random() - 0.5) * 50, vy: -Math.random() * 40, g: 50, c: k % 2 ? '#8b8398' : '#f4ecd8', life: 0.7 }); }
 // online: roda em todos os quadros, mesmo com um menu aberto. Os outros jogadores andam e os monstros
@@ -267,6 +290,9 @@ function warpTo(map, x, y, dir, door) {
 }
 EX.warpTo = (map, x, y, dir, junto) => { pendingWarp = { map, x, y, dir, junto }; };
 G.on('scriptWarp', (w) => { pendingWarp = w; });
+G.on('ab:trem', (o) => { pendTrem = o; });
+// o trem chegou: a cena da viagem sai e apareço na plataforma
+EX.desce = (c) => { busy = false; loadMap(c.map, c.x, c.y, c.dir); };
 G.on('recall', (tw) => { pendingWarp = { map: tw.map, x: tw.x, y: tw.y, dir: 0 }; });
 G.on('entOp', (o) => {
   if (!M) return;
@@ -379,7 +405,7 @@ function pickup(e) {
   G.S.Inv.giveNotify(s.item, s.n || 1);
   G.A.sfx('item');
   W().ents[keyOf(e)] = !on() && BROTA.has(s.item) ? 'taken@' + Math.floor(G.st.time) : 'taken';
-  ents = ents.filter((x) => x !== e);
+  ents = ents.filter((x) => x !== e); if (todos) todos = todos.filter((x) => x !== e);
 }
 function disarm(e) {
   if (e.spent) return;
@@ -437,6 +463,7 @@ function arrive() {
   P.x = P.tx; P.y = P.ty; P.moving = false;
   W().x = P.x; W().y = P.y; W().dir = P.dir;
   G.st.stats.steps++;
+  if (M.grande) { ondeEstou(); if (Math.abs(P.x - jan[0]) + Math.abs(P.y - jan[1]) > 5) { janela(); refresh(); } }
   if (P.step % 2 === 0) G.A.sfx('step');
   for (const e of entsAt(P.x, P.y)) {
     if (e.t === 'warp') { doWarp(e); return true; }
@@ -494,7 +521,7 @@ function rede(x0, y0) {
   de[fila[0]] = fila[0];
   for (let i = 0; i < fila.length; i++) {
     const c = fila[i], x = c % w, y = (c - x) / w; if (i && fim[c]) continue;
-    for (const [dx, dy] of DIRS) { const a = x + dx, b = y + dy, k = b * w + a; if (!M.inside(a, b) || de[k] >= 0 || duro[k] || (M.tileSolid(a, b) && M.bAt(a, b) !== 3)) continue; de[k] = c; fila.push(k); }
+    for (const [dx, dy] of DIRS) { const a = x + dx, b = y + dy, k = b * w + a; if (!M.inside(a, b) || (M.grande && (Math.abs(a - x0) > 34 || Math.abs(b - y0) > 34)) || de[k] >= 0 || duro[k] || (M.tileSolid(a, b) && M.bAt(a, b) !== 3)) continue; de[k] = c; fila.push(k); }
   }
   return { de, fila };
 }
@@ -639,7 +666,7 @@ function facingInteractable() {
 // ------------------------------------------------------------ ciclo da cena
 // o último lugar seguro por onde a pessoa passou
 EX.refugio = function () {
-  if (on()) { const s = G.D.MAPS[G.S.Online.HUB].start; return { map: G.S.Online.HUB, x: s[0], y: s[1] }; }
+  if (on()) return G.S.Online.casa();
   const c = W().lastTown; if (c && G.D.MAPS[c.map]) return { map: c.map, x: c.x, y: c.y };
   const s = G.D.MAPS.pedra_clara.start; return { map: 'pedra_clara', x: s[0], y: s[1] };
 };
@@ -649,13 +676,14 @@ EX.enter = function (arg) {
   if (!arg.online) G.On.fechaSaguao(); // a história é jogada sem conexão
   if (!abreMapa(W())) { // o lugar do salvamento não abre: melhor acordar na última cidade do que numa tela preta
     const r = EX.refugio(); if (!loadMap(r.map, r.x, r.y, 0)) throw new Error('nenhum mapa abriu');
-    G.notify('O lugar onde você estava não abriu. Você voltou para ' + M.name + '.', '#fee761', 'flag');
+    G.notify('O lugar onde você estava não abriu. Você voltou para ' + nomeAqui() + '.', '#fee761', 'flag');
   }
   if (DIRS.every(([a, b]) => blocked(P.x + a, P.y + b, P))) loadMap(M.id, null, null, 0); // num canto sem saída: volta para a entrada
   busy = false; pendingWarp = null; EX.wait = null; hintT = 0;
   G.textVars.ouro = () => fmtGold(G.st.gold);
   if (arg.newGame) runScript('intro', {});
-  if (arg.online && !G.st.quests.eco1) runScript('on_chegada', {});
+  if (arg.online && G.st.on.ab) { if (!G.st.quests.ab1) runScript('ab_chegada', {}); }
+  else if (arg.online && !G.st.quests.eco1) runScript('on_chegada', {});
 };
 EX.syncWorld = function () { if (!P || !M) return; const w = W(); w.map = M.id; w.x = P.moving ? P.tx : P.x; w.y = P.moving ? P.ty : P.y; w.dir = P.dir; };
 EX.livre = () => !busy && !G.Render.trans;
@@ -675,6 +703,7 @@ EX.update = function (dt) {
   if (bumpT > 0) bumpT -= dt;
   if (G.Render.shake > 0) G.Render.shake = Math.max(0, G.Render.shake - dt * 12);
   if (pendingWarp && !G.Render.trans && G.scene.top === EX) { const w = pendingWarp; pendingWarp = null; juntoDe = !!w.junto; warpTo(w.map, w.x, w.y, w.dir == null ? 0 : w.dir); }
+  if (pendTrem && !G.Render.trans && G.scene.top === EX) { const o = pendTrem; pendTrem = null; busy = true; rota = null; G.A.sfx('apito'); G.Render.startTrans('fade', 0.9, () => { banner = null; G.scene.push(G.SC.trem, o); }); return; }
   const I = G.Input;
   if (on() && !busy && !G.Render.trans) {
     if (I.p('Enter')) G.On.abreFala();
@@ -782,6 +811,7 @@ function drawEnt(x, e) {
       else if (s.art === 'thorns') { for (const [a, b] of [[1, 2], [6, -2], [10, 3], [3, 8], [9, 9]]) { x.fillStyle = '#3e2731'; x.fillRect(X + a, Y + b, 6, 6); x.fillStyle = '#5a3a6b'; x.fillRect(X + a + 1, Y + b + 1, 4, 4); x.fillStyle = '#b55088'; x.fillRect(X + a + 2, Y + b, 1, 2); x.fillRect(X + a + 5, Y + b + 3, 2, 1); } }
       else if (s.art === 'rubble') { x.fillStyle = 'rgba(10,7,16,0.35)'; x.fillRect(X, Y + 12, 16, 4); for (const [a, b, w, h] of [[0, 6, 7, 8], [6, 2, 8, 12], [3, 0, 6, 6], [10, 8, 6, 6]]) { x.fillStyle = '#4a3a2e'; x.fillRect(X + a, Y + b, w, h); x.fillStyle = '#7a6250'; x.fillRect(X + a + 1, Y + b + 1, w - 2, h - 3); } }
       else if (s.art === 'crystal') { const a = 0.6 + Math.sin(t * 2 + e.ox) * 0.25; x.fillStyle = '#1a1423'; x.fillRect(X + 4, Y + 10, 8, 5); x.fillStyle = s.color || '#5fd3c7'; x.globalAlpha = a; x.fillRect(X + 6, Y - 4, 4, 15); x.fillRect(X + 4, Y, 2, 9); x.fillRect(X + 10, Y + 1, 2, 8); x.globalAlpha = 1; x.fillStyle = '#ffffff'; x.fillRect(X + 7, Y - 2, 1, 6); }
+      else if (G.R.Trem && G.R.Trem.mapa[s.art]) G.R.Trem.mapa[s.art](x, X, Y, t, e);
       else if (s.art === 'portal') portal(x, X, Y, s.luar);
       else if (s.art === 'runa') { const on1 = s.acende && G.st.flags[s.acende], a = on1 ? 1 : s.acende ? 0.35 + Math.sin(t * 2.4 + e.ox) * 0.12 : 0.55 + Math.sin(t * 2.4 + e.ox) * 0.3; if (on1) { x.globalAlpha = 0.35 + Math.sin(t * 5) * 0.12; x.fillStyle = s.color || '#5fd3c7'; x.fillRect(X, Y, 16, 16); x.globalAlpha = 1; } x.fillStyle = '#262b44'; x.fillRect(X + 2, Y + 2, 12, 12); x.fillStyle = '#3a4466'; x.fillRect(X + 3, Y + 3, 10, 10); x.globalAlpha = a; x.fillStyle = s.color || '#5fd3c7'; for (const [q, w, f, g] of GLIFO[(s.glifo | 0) % GLIFO.length]) x.fillRect(X + q, Y + w, f, g); x.globalAlpha = 1; }
       else if (s.art === 'xis') { x.fillStyle = '#7a1f2a'; for (let i = 0; i < 9; i++) { x.fillRect(X + 3 + i, Y + 4 + i, 2, 2); x.fillRect(X + 11 - i, Y + 4 + i, 2, 2); } x.fillStyle = '#e43b44'; for (let i = 0; i < 9; i++) { x.fillRect(X + 3 + i, Y + 4 + i, 2, 1); x.fillRect(X + 11 - i, Y + 4 + i, 2, 1); } }
@@ -873,10 +903,17 @@ EX.draw = function (dt, top) {
   R.present(); R.vh = vh;
   if (G.Cel.on) hudCel(top); else drawHUD(top);
 };
+// a cor do ar passa de uma região para a outra aos poucos
+function tinge(dt) {
+  const m = /rgba\((\d+),(\d+),(\d+),([\d.]+)\)/.exec(aq.tint || ''), a = m ? m.slice(1).map(Number) : null;
+  if (!tom) tom = a || [0, 0, 0, 0]; const v = a || [tom[0], tom[1], tom[2], 0], k = Math.min(1, dt * 1.6); tom = tom.map((q, i) => q + (v[i] - q) * k);
+  return tom[3] > 0.004 ? 'rgba(' + tom.slice(0, 3).map(Math.round).join(',') + ',' + tom[3].toFixed(3) + ')' : null;
+}
 function paisagem(dt, top) {
   const R = G.Render;
   R.drawMap(M, cam, t, drawWorld);
-  R.ambient(M.biome, cam, top ? dt : 0, t);
+  R.ambient(aq ? aq.biome : M.biome, cam, top ? dt : 0, t);
+  if (aq) { const cor = tinge(dt); if (cor) R.lighting(0, cam, [], cor); return; }
   const dark = M.spec.dark || 0;
   if (dark > 0) {
     const L = R.layers(M).lights.slice();
@@ -898,9 +935,10 @@ function keyCap(k, x, y) { const U = G.UI; U.rect(x, y, 11, 11, '#0f0b14'); U.re
 function drawHUD(top) {
   const U = G.UI, st = G.st;
   // local
-  U.alpha(0.85, () => U.rect(4, 4, Math.max(U.tw(M.name), U.tw(M.spec.region || '')) + 12, 26, '#120d1a'));
-  U.text(M.name, 10, 7, U.C.gold);
-  U.text(M.spec.region || '', 10, 18, U.C.mute);
+  const lugar = nomeAqui(), reg = regiaoAqui();
+  U.alpha(0.85, () => U.rect(4, 4, Math.max(U.tw(lugar), U.tw(reg)) + 12, 26, '#120d1a'));
+  U.text(lugar, 10, 7, U.C.gold);
+  U.text(reg, 10, 18, U.C.mute);
   // party
   let y = 36;
   const mem = G.S.Party.members();
@@ -949,6 +987,7 @@ function drawHUD(top) {
     if (on()) for (const h of [hint, 'F lutar · Enter conversar · Tab jogadores · Esc menu', 'WASD andar · E interagir · F lutar · Enter conversar · Tab jogadores · Esc menu']) if (U.tw(h) < U.W - 170) hint = h;
     U.alpha(hintT < 30 ? 0.9 : 0.45, () => U.text(hint, U.W - 6, U.H - 14, U.C.ink2, { align: 'right' }));
   }
+  if (aq || on()) G.On.seta({ toUI, P, x: Math.max(130, Math.round(U.W / 2 - 75)), y: 4, w: Math.min(150, U.W - qw - 8 - Math.max(130, Math.round(U.W / 2 - 75))), top });
   faixaArea(U, qw, qy);
 }
 function faixaArea(U, qw, qy) {
@@ -999,10 +1038,11 @@ function hudCel(top) {
   };
   for (const c of mem) { const s = fichaCel(c), m = s.resKind === 'mana'; cartao({ look: c.look, n: c.name, c: c.ko ? C.bad : C.ink, hp: c.hp, max: s.maxHp, mp: m ? c.mp : null, mm: s.maxRes, mc: m && G.D.RES[s.resId].c, av: aviso(c), toca: () => { MNabre = c.id; Cel.quer = 'char'; } }); }
   for (const g of grupo) { const p = Mu().gente.get(g.pid); cartao({ look: (p && p.look) || G.st.hero.look, n: g.n, c: g.hp > 0 ? G.On.COR.grupo : C.bad, hp: g.hp, max: g.max, luta: g.lutando, toca: () => { Cel.quer = 'on'; } }); }
-  const ouro = fmtGold(st.gold), wo = U.tw(ouro) + 20, wn = Math.min(U.tw(M.name) + 10, (pe ? U.W : larg + 8) - wo - 12 - (linha ? 34 : 0));
+  const ouro = fmtGold(st.gold), wo = U.tw(ouro) + 20, lugar = nomeAqui(), wn = Math.min(U.tw(lugar) + 10, (pe ? U.W : larg + 8) - wo - 12 - (linha ? 34 : 0));
   U.alpha(0.8, () => { U.rect(4, 31, wn, 13, '#120d1a'); U.rect(6 + wn, 31, wo, 13, '#120d1a'); });
-  U.text(U.fit(M.name, wn - 8), 9, 33, C.gold); G.Icons.draw('coin', 7 + wn, 31); U.text(ouro, 21 + wn, 33, C.gold);
+  U.text(U.fit(lugar, wn - 8), 9, 33, C.gold); G.Icons.draw('coin', 7 + wn, 31); U.text(ouro, 21 + wn, 33, C.gold);
   if (linha) G.On.conexaoCel(8 + wn + wo, 31);
+  if (linha && !Mu().convite()) G.On.seta({ toUI, P, x: 4, y: 46, w: Math.min(150, larg), top });
 
   // ---- missão atual: tocar abre o diário
   const qs = G.S.Quest.active('main').concat(G.S.Quest.active('side'), G.S.Quest.active('guild')), qid = qs[0];
@@ -1051,5 +1091,7 @@ function faixaCel(U) {
 EX.mapId = () => (M ? M.id : null);
 EX.mapa = () => M;
 EX.ents = () => ents;
+EX.lugar = () => aq;
+EX.nome = nomeAqui;
 EX.player = () => P;
 } // fim do escopo

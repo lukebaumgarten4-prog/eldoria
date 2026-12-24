@@ -67,8 +67,8 @@ const Render = (() => {
     }
     const ok = m.objAt(x, y);
     if (!ok) return;
-    if (ok === 'wall') T.wallTile(L1, X, Y, x, y, m, m.wall);
-    else if (ok === 'cliff') T.wallTile(L1, X, Y, x, y, m, m.spec.cliff || 'rockwall');
+    if (ok === 'wall') T.wallTile(L1, X, Y, x, y, m, m.wallEm ? m.wallEm(x, y) : m.wall);
+    else if (ok === 'cliff') T.wallTile(L1, X, Y, x, y, m, m.cliffEm ? m.cliffEm(x, y) : m.spec.cliff || 'rockwall');
     else (T.obj[ok] || (() => {}))(L1, L2, X, Y, x, y, m);
     const d = OD()[ok];
     if (anims && d.anim) anims.push({ x, y, k: ok, o: 1 });
@@ -96,6 +96,45 @@ const Render = (() => {
     m._layers = { L0: L0.c, L1: L1.c, L2: L2.c, x0: L0.x, x1: L1.x, x2: L2.x, anims, lights };
     return m._layers;
   };
+  // ---------- mapa grande: desenhado em blocos de 16 × 16 casas, só os que estão por perto ----------
+  // As telas dos blocos são sempre as mesmas, reaproveitadas: criar e jogar fora telas sem parar trava alguns navegadores
+  const BL = 16, BP = BL * 16;
+  let blocos = new Map(), livres = [], vezBloco = 0, feitos = 0;
+  const maxBlocos = () => Math.max(G.Cel.on ? 14 : 20, (Math.ceil(R.vw / BP) + 2) * (Math.ceil(R.vh / BP) + 2)); // o que a tela mostra e uma folga em volta
+  G.R.aoPerder(() => { blocos = new Map(); livres = []; });
+  G.R.perda.provas.push(() => { for (const b of blocos.values()) return [b.L[0].c, BP >> 1, BP >> 1, 4, 4]; return null; });
+  function bloco(m, cx, cy, soSeTiver) {
+    const k = cy * 1000 + cx; let b = blocos.get(k);
+    if (b && b.m === m) { b.vez = ++vezBloco; return b; }
+    if (soSeTiver) return null;
+    if (b) { blocos.delete(k); livres.push(b.L); }
+    if (!livres.length && blocos.size >= maxBlocos()) { let v = null; for (const [q, o] of blocos) if (!v || o.vez < v[1].vez) v = [q, o]; blocos.delete(v[0]); livres.push(v[1].L); }
+    const L = livres.pop() || [0, 1, 2].map(() => mkCanvas(BP, BP));
+    b = { m, L, anims: [], vez: ++vezBloco }; blocos.set(k, b); feitos++;
+    const x0 = cx * BL, y0 = cy * BL;
+    L.forEach(({ x }) => { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, BP, BP); x.setTransform(1, 0, 0, 1, -x0 * 16, -y0 * 16); });
+    for (let y = y0; y < y0 + BL; y++) for (let x = x0; x < x0 + BL; x++) {
+      if (!m.inside(x, y)) continue;
+      drawGroundTile(m, L[0].x, x, y); const gk = m.gAt(x, y); if (GD()[gk].anim) b.anims.push({ x, y, k: gk, g: 1, mask: shoreMask(m, x, y) });
+    }
+    // uma beirada a mais: copas e telhados passam de uma casa para a outra
+    for (let y = y0 - 1; y <= y0 + BL + 1; y++) for (let x = x0 - 1; x <= x0 + BL; x++) if (m.inside(x, y)) drawObjTile(m, L[1].x, L[2].x, x, y, x >= x0 && y >= y0 && x < x0 + BL && y < y0 + BL ? b.anims : null, null);
+    return b;
+  }
+  function drawBlocos(m, cam, t, drawEnts) {
+    const x = R.wx, vw = R.vw, vh = R.vh, T = G.R.TArt, l = [], cw = Math.ceil(m.w / BL), chh = Math.ceil(m.h / BL);
+    x.fillStyle = '#0a0710'; x.fillRect(0, 0, vw, vh);
+    const x0 = Math.max(0, Math.floor(cam.x / BP)), y0 = Math.max(0, Math.floor(cam.y / BP)), x1 = Math.min(cw - 1, Math.floor((cam.x + vw - 1) / BP)), y1 = Math.min(chh - 1, Math.floor((cam.y + vh - 1) / BP)), antes = feitos;
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) l.push([bloco(m, i, j), i * BP - cam.x, j * BP - cam.y]);
+    // adianta um dos vizinhos por quadro, para ninguém perceber a troca
+    if (feitos === antes) { const f = 90, a = Math.max(0, Math.floor((cam.x - f) / BP)), b = Math.max(0, Math.floor((cam.y - f) / BP)), c = Math.min(cw - 1, Math.floor((cam.x + vw + f) / BP)), d = Math.min(chh - 1, Math.floor((cam.y + vh + f) / BP)); fora: for (let j = b; j <= d; j++) for (let i = a; i <= c; i++) if (!bloco(m, i, j, true)) { bloco(m, i, j); break fora; } }
+    const camada = (n) => { for (const [b, X, Y] of l) { const a = Math.max(0, -X), c = Math.max(0, -Y), w = Math.min(BP, vw - X) - a, h = Math.min(BP, vh - Y) - c; if (w > 0 && h > 0) x.drawImage(b.L[n].c, a, c, w, h, X + a, Y + c, w, h); } };
+    const anima = (f) => { for (const [b] of l) for (const a of b.anims) { const X = a.x * 16 - cam.x, Y = a.y * 16 - cam.y; if (X > -32 && Y > -32 && X < vw + 16 && Y < vh + 32) f(a, X, Y); } };
+    camada(0); anima((a, X, Y) => { if (a.g) T.animGround(x, a.k, X, Y, a.x, a.y, t, a.mask); });
+    camada(1); if (drawEnts) drawEnts(x, cam);
+    camada(2); anima((a, X, Y) => { if (a.o) T.animObj(x, a.k, X, Y, a.x, a.y, t); });
+  }
+  R.blocos = () => ({ n: blocos.size, livres: livres.length, feitos });
   // redesenha uma região (ex.: água baixou, ponte apareceu)
   R.redrawRegion = function (m, x0, y0, x1, y1) {
     const Ls = m._layers; if (!Ls) return;
@@ -117,6 +156,7 @@ const Render = (() => {
   };
   // desenha o mapa no canvas de mundo; drawEnts(ctx, cam) desenha as entidades entre as camadas
   R.drawMap = function (m, cam, t, drawEnts) {
+    if (m.grande) { drawBlocos(m, cam, t, drawEnts); return; }
     const L = R.layers(m), x = R.wx, vw = R.vw, vh = R.vh;
     x.fillStyle = '#0a0710'; x.fillRect(0, 0, vw, vh);
     x.drawImage(L.L0, cam.x, cam.y, vw, vh, 0, 0, vw, vh);
@@ -183,7 +223,7 @@ const Render = (() => {
       forest: { n: 26, c: ['#c7f6ff', '#a8e05f'], kind: 'fly' }, ruins: { n: 16, c: ['#5fd3c7'], kind: 'fly' },
       mountain: { n: 60, c: ['#ffffff', '#e3eaf4'], kind: 'snow' }, corrupt: { n: 36, c: ['#b55088', '#8a4bd1', '#d68ee8'], kind: 'rise' },
       void: { n: 40, c: ['#8a4bd1', '#d68ee8'], kind: 'rise' }, crypt: { n: 14, c: ['#8b9bb4'], kind: 'dust' }, mine: { n: 16, c: ['#e4a672'], kind: 'dust' },
-      cave: { n: 18, c: ['#c7f6ff', '#a8e05f'], kind: 'fly' }, field: { n: 8, c: ['#fee761', '#ffffff'], kind: 'pollen' }, village: { n: 6, c: ['#ffffff'], kind: 'pollen' },
+      desert: { n: 22, c: ['#f0d59a', '#ffffff'], kind: 'pollen' }, cave: { n: 18, c: ['#c7f6ff', '#a8e05f'], kind: 'fly' }, field: { n: 8, c: ['#fee761', '#ffffff'], kind: 'pollen' }, village: { n: 6, c: ['#ffffff'], kind: 'pollen' },
       volcano: { n: 40, c: ['#f77622', '#fee761', '#e43b44'], kind: 'rise' }, ice: { n: 22, c: ['#ffffff', '#c7f6ff'], kind: 'fly' }, sewer: { n: 10, c: ['#8aa86a'], kind: 'dust' }, castle: { n: 6, c: ['#fee761'], kind: 'dust' },
     }[biome];
     if (!cfg) { R.amb.length = 0; return; }

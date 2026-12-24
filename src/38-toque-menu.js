@@ -239,12 +239,29 @@ function mapa({ x, y, w, h }) {
     return yy;
   });
 }
+// a lista do mundo aberto: tocar num lugar, missão ou pessoa vira a seta para lá
+function lugaresAb(lx, ly, lw, lh) {
+  u.panel(lx, ly, lw, lh, 'inset');
+  K.rola('lugares', lx + 1, ly + 1, lw - 2, lh - 2, (y0) => {
+    let yy = y0 + 4; const v = rotulo && rotulo.ate > G.time && rotulo.vai;
+    if (v) { if (u.btn(lx + 5, yy, lw - 12, 26, 'Ver o caminho até lá', { icon: 'map', sel: true })) { E.segueOnde(v); rotulo = null; return yy; } yy += 30; }
+    else yy += u.wrap(E.DICA_MAPA, lx + 7, yy, lw - 16, C.mute) + 3;
+    for (const q of E.listaAberta()) {
+      if (q.t) { yy = K.secao(q.t, lx + 3, yy, lw - 8, { dir: q.d }); continue; }
+      const a = u.hover(lx + 3, yy, lw - 8, 21) && u.mdown; if (q.sel || a) u.rect(lx + 3, yy, lw - 8, 21, q.sel ? '#1d3a40' : C.btnH);
+      const d = u.fit(String(q.d || ''), Math.floor(lw * 0.42)); u.text(u.fit(q.n, lw - 26 - u.tw(d)), lx + 8, yy + 6, q.sel ? '#5fd3c7' : q.c); u.text(d, lx + lw - 10, yy + 6, C.mute, { align: 'right' });
+      if (u.click(lx + 3, yy, lw - 8, 21)) { E.segueOnde(q.vai); return yy; } yy += 22;
+    }
+    return yy + 4;
+  });
+}
 function mundo(x, y, w, h, largo, mw, mh) {
-  const marcas = E.planta(x, y, mw, mh);
+  const ab = !!G.st.on.ab, fora = ab && G.st.world.map === G.S.Aberto.ID, marcas = (fora ? E.cartaAberta : E.planta)(x, y, mw, mh);
   if (u.mpress && !u.consumed && u.hover(x, y, mw, mh)) { // tocar perto de uma marca mostra o que ela é
-    u.consumed = true; let q = null, bd = 16; for (const m of marcas) { const d = Math.hypot(u.mx - m[0], u.my - m[1]); if (d < bd) { bd = d; q = m; } } rotulo = q ? { t: q[2], c: q[3], ate: G.time + 4 } : null; if (q) G.A.sfx('click');
+    u.consumed = true; let q = null, bd = 16; for (const m of marcas) { const d = Math.hypot(u.mx - m[0], u.my - m[1]); if (d < bd) { bd = d; q = m; } } rotulo = q ? { t: q[2], c: q[3], vai: q[4], ate: G.time + 5 } : null; if (q) G.A.sfx('click');
   }
   if (rotulo && rotulo.ate > G.time) { const tw = Math.min(mw - 8, u.tw(rotulo.t) + 18), X = Math.round(x + (mw - tw) / 2), Y = y + mh - 19; u.rect(X, Y, tw, 15, '#120d1a'); u.rect(X + 4, Y + 5, 5, 5, rotulo.c); u.text(u.fit(rotulo.t, tw - 16), X + 13, Y + 3, C.ink); }
+  if (ab) { lugaresAb(largo ? x + mw + 4 : x, largo ? y : y + mh + 4, largo ? w - mw - 4 : w, largo ? h : h - mh - 4); return; }
   const lx = largo ? x + mw + 4 : x, ly = largo ? y : y + mh + 4, lw = largo ? w - mw - 4 : w, lh = largo ? h : h - mh - 4;
   u.panel(lx, ly, lw, lh, 'inset');
   K.rola('lugares', lx + 1, ly + 1, lw - 2, lh - 2, (y0) => {
@@ -264,7 +281,7 @@ const COMO = [
   ['Lutar', 'O botão vermelho acende perto de um inimigo.'], ['Batalha', 'Escolha a ação e depois o alvo. O "i" explica cada habilidade, e tocar numa criatura mostra como ela está.'],
   ['Segurar', 'Segure o dedo num botão para ler o que ele faz. Na batalha, segurar acelera as animações.'], ['Rolar', 'Listas compridas rolam com o dedo.'],
 ];
-const COMO_ON = [['Chat', 'O botão Chat abre o teclado e fala com todos no mundo.'], ['Grupo', 'Fique de frente para alguém e toque em Falar, ou use a aba Online, para convidar. O convite de outra pessoa aparece no alto da tela.'], ['Ajudar', 'Perto da luta de outra pessoa, o botão vermelho vira Ajudar.'], ['Largar', 'Na Bolsa, toque em um item e escolha Largar no chão. Largar ouro fica no alto da lista. Em grupo, só o grupo pode pegar.'], ['Pegar', 'Toque no que está no chão, ou chegue perto e use o botão Pegar. O que ninguém pega volta para quem largou.']];
+const COMO_ON = [['Mundo aberto', 'Para chegar a alguém, só andando ou de trem. No Mapa, toque em um lugar, uma missão ou uma pessoa e a seta mostra o caminho. A passagem de trem é vendida no guichê de cada estação.'], ['Chat', 'O botão Chat abre o teclado e fala com todos no mundo.'], ['Grupo', 'Fique de frente para alguém e toque em Falar, ou use a aba Online, para convidar. O convite de outra pessoa aparece no alto da tela.'], ['Ajudar', 'Perto da luta de outra pessoa, o botão vermelho vira Ajudar.'], ['Largar', 'Na Bolsa, toque em um item e escolha Largar no chão. Largar ouro fica no alto da lista. Em grupo, só o grupo pode pegar.'], ['Pegar', 'Toque no que está no chão, ou chegue perto e use o botão Pegar. O que ninguém pega volta para quem largou.']];
 const REGRAS = ['O herói sempre age primeiro na batalha. Depois a ordem segue a Velocidade.', 'Chefes poderosos podem agir mais de uma vez por rodada. A fila de turnos, no alto da tela, mostra quando.', 'Atributos e habilidades sobem a cada nível: distribua nas abas Herói e Árvore.'];
 G.comoJogar = function (id, x, y, w, h, on) { // também usado na tela de título
   K.rola(id, x, y, w, h, (y0) => {
@@ -352,11 +369,11 @@ function gente(x, y, w, h) {
   u.panel(x, y, w, h, 'inset');
   const pessoa = (g, yy, meu) => {
     const p = Mu.gente.get(g.pid) || g, por = O.porQueNaoIr(g), mudo = Mu.mudo(p);
-    if (K.linha(x + 4, yy, w - 10, 32, { look: p.look, n: g.n, c: meu ? O.COR.grupo : mudo ? C.mute : C.ink, sub: Mu.lugar(g.m) + (g.lutando ? ' (lutando)' : ''), dir: 'nv ' + g.l, dir2: meu ? g.hp + '/' + g.max : mudo ? 'silenciado' : ' ', dir2c: meu ? C.good : C.mute })) {
+    if (K.linha(x + 4, yy, w - 10, 32, { look: p.look, n: g.n, c: meu ? O.COR.grupo : mudo ? C.mute : C.ink, sub: Mu.lugar(g.m, g.xy) + (g.lutando ? ' (lutando)' : ''), dir: 'nv ' + g.l, dir2: meu ? g.hp + '/' + g.max : mudo ? 'silenciado' : ' ', dir2c: meu ? C.good : C.mute })) {
       const ac = [];
-      if (meu) ac.push({ n: por ? por : 'Ir até ' + g.n, dis: !!por, forte: !por, fn: () => { G.scene.pop(); O.irAte(g); } }); else ac.push({ n: m.length >= Mu.GRUPO - 1 ? 'Grupo cheio' : 'Convidar para o grupo', dis: m.length >= Mu.GRUPO - 1, forte: true, fn: () => O.convida(g.pid) });
+      if (meu) ac.push({ n: por ? por : G.st.on.ab ? (O.rotuloIr(g) === 'Parar' ? 'Parar de seguir' : 'Ver o caminho') : 'Ir até ' + g.n, dis: !!por, forte: !por, fn: () => { G.scene.pop(); O.irAte(g); } }); else ac.push({ n: m.length >= Mu.GRUPO - 1 ? 'Grupo cheio' : 'Convidar para o grupo', dis: m.length >= Mu.GRUPO - 1, forte: true, fn: () => O.convida(g.pid) });
       if (Mu.gente.get(g.pid)) ac.push({ n: mudo ? 'Voltar a ouvir' : 'Silenciar', fn: () => O.silencia(p, !mudo) });
-      G.folha({ t: g.n, look: p.look, c: meu ? O.COR.grupo : C.gold, sub: (p.cls ? G.S.Char.nameOf(p.cls, p.g) + ', ' : '') + 'nível ' + g.l, linhas: [{ t: Mu.lugar(g.m) + (g.lutando ? ' (lutando)' : '') }].concat(p.fx ? [{ t: 'Recorde na Fenda: andar ' + p.fx, c: '#d68ee8' }] : [], mudo ? [{ t: 'Você não vê as mensagens nem os convites desta pessoa.', c: C.mute }] : []), acoes: ac });
+      G.folha({ t: g.n, look: p.look, c: meu ? O.COR.grupo : C.gold, sub: (p.cls ? G.S.Char.nameOf(p.cls, p.g) + ', ' : '') + 'nível ' + g.l, linhas: [{ t: Mu.lugar(g.m, g.xy) + (g.lutando ? ' (lutando)' : '') }].concat(p.fx ? [{ t: 'Recorde na Fenda: andar ' + p.fx, c: '#d68ee8' }] : [], mudo ? [{ t: 'Você não vê as mensagens nem os convites desta pessoa.', c: C.mute }] : []), acoes: ac });
     }
   };
   K.rola('gente', x + 1, y + 1, w - 2, h - 2, (y0) => {

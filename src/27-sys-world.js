@@ -249,7 +249,7 @@ const World = (() => {
   }
   function build(spec) {
     if (built[spec.id]) return built[spec.id];
-    const m = spec.gen ? generate(spec) : fromAscii(spec);
+    const m = spec.faz ? spec.faz(spec) : spec.gen ? generate(spec) : fromAscii(spec);
     styleBuildings(m);
     // nada de objeto sólido embaixo de entidades
     for (const e of spec.ents || []) {
@@ -349,6 +349,6 @@ const World = (() => {
     return [x, y];
   }
 
-  return { LEG, DIRS, BSTYLES, build, reach, entPos, generate, fromAscii, built, carve, Painter, luz, passo };
+  return { LEG, DIRS, BSTYLES, makeMap, applyChar, build, reach, entPos, generate, fromAscii, built, carve, Painter, luz, passo };
 })();
 G.S.World = World;

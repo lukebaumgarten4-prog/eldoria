@@ -27,6 +27,7 @@ G.D.OBJ = {
   mcrystal: { solid: 1, glow: '#c7f6ff' }, ice_rock: { solid: 1 }, snowman: { solid: 1 }, ruin: { solid: 1 },
   pillar_b: { solid: 1 }, voidcrack: { anim: 1, glow: '#8a4bd1' }, roots: {},
   cerejeira: { solid: 1, over: 1 }, elmo: { solid: 1 },
+  cacto: { solid: 1, over: 1 }, palmeira: { solid: 1, over: 1 },
 };
 // índices numéricos (mapas guardam Uint8Array)
 G.D.G_IDS = Object.keys(G.D.GROUND);

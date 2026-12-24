@@ -8,7 +8,7 @@ const CR = { mouse: 'free' };
 G.SC.create = CR;
 const FREE = 3, CAP = 18;
 const Lk = () => G.S.Look;
-let step = 'class', cls = 'guerreiro', extra = {}, t = 0, para = null;
+let step = 'class', cls = 'guerreiro', extra = {}, t = 0, para = null, aberto = 0; // aberto: 1 quando o personagem é do mundo aberto
 // ---------------------------------------------------------------- editor de aparência
 const ed = { name: '', look: null, cls: 'guerreiro', g: 'm', tab: 'modelos', dir: 0, touched: false };
 function edOpen(name, look, c, g) { ed.name = name || ''; ed.look = Lk().clean(look); ed.cls = c; ed.g = g === 'f' ? 'f' : 'm'; ed.dir = 0; ed.touched = false; }
@@ -206,7 +206,7 @@ SK.draw = function () {
 };
 // ---------------------------------------------------------------- criação
 CR.enter = function (arg) {
-  para = arg && arg.online != null ? arg.online : null;
+  para = arg && arg.online != null ? arg.online : null; aberto = arg && arg.aberto ? 1 : 0;
   step = 'class'; cls = cls || 'guerreiro'; extra = {}; t = 0; edOpen('', G.LOOKS[cls], cls); G.A.music('title');
 };
 CR.exit = function () { G.TextField.close(); };
@@ -327,7 +327,7 @@ function avanca() { if (!ed.touched) ed.look = Lk().clean(G.LOOKS[cls]); ed.cls 
 function finish() {
   const o = { name: Lk().nick(ed.name), look: Lk().clean(ed.look), g: ed.g };
   G.A.sfx('confirm');
-  if (para != null) { G.S.Online.create(para, cls, attrsNow(), o); G.Render.startTrans('fade', 0.8, () => G.scene.replace(G.SC.online, { play: para })); return; }
+  if (para != null) { o.aberto = aberto; G.S.Online.create(para, cls, attrsNow(), o); G.Render.startTrans('fade', 0.8, () => G.scene.replace(G.SC.online, { play: para })); return; }
   G.S.Game.newGame(cls, attrsNow(), o);
   G.Render.startTrans('fade', 1, () => G.scene.replace(G.SC.explore, { newGame: true }));
 }

@@ -6,7 +6,7 @@
 //  Endereço de um andar: on_m1_f2_d20443 (tema m1, andar 2, dia 20443)
 // =====================================================================
 const Dungeon = (() => {
-  const RE = /^on_(m[1-4]|fx)_f(\d{1,3})_d(\d{4,6})$/;
+  const RE = /^on_(m[1-4]|a[1-9]|a1[0-2]|fx|lx)_f(\d{1,3})_d(\d{4,6})$/; // m, fx: Bastião da Fenda · a, lx: mundo aberto
   const CW = 14, CH = 12; // tamanho de cada célula da grade de salas
   const FENDA_EXTRA = ['lobo', 'javali', 'fogo_fatuo', 'esqueleto', 'esqueleto_arqueiro', 'zumbi', 'acolito', 'bandido', 'arqueiro', 'lobo_atroz', 'rato_esgoto', 'cultista', 'harpia', 'urso_coruja', 'grifo', 'troll', 'verme', 'salamandra'];
   const temas = () => G.D.MASMORRAS;
@@ -17,14 +17,16 @@ const Dungeon = (() => {
     const m = RE.exec(id || ''); if (!m) return null;
     const T = temas()[m[1]], andar = +m[2];
     if (!T || andar < 1 || andar > T.andares) return null;
-    return { id, tema: m[1], andar, dia: +m[3], T, fenda: m[1] === 'fx' };
+    return { id, tema: m[1], andar, dia: +m[3], T, fenda: m[1] === 'fx' || m[1] === 'lx' };
   }
-  const nivel = (d) => (d.fenda ? Math.min(60, 1 + Math.floor((d.andar - 1) * 0.75)) : d.T.lvl[d.andar - 1]);
+  const nivel = (d) => (d.fenda ? Math.min(60, d.tema === 'lx' ? 14 + Math.floor((d.andar - 1) * 0.6) : 1 + Math.floor((d.andar - 1) * 0.75)) : d.T.lvl[d.andar - 1]);
   const temChefe = (d) => (d.fenda ? d.andar % 5 === 0 : d.andar === d.T.andares);
   // onde se entra nela (mapa de fora)
   function entrada(tema) { const e = temas()[tema].porta; return { map: e[0], x: e[1], y: e[2] }; }
   // aparência do andar: a Fenda troca de cara a cada cinco andares
-  const cara = (d) => (d.fenda ? temas()['m' + (1 + (Math.floor((d.andar - 1) / 5) % 4))] : d.T);
+  const cara = (d) => (d.tema === 'lx' ? temas()['a' + (1 + ((Math.floor((d.andar - 1) / 5) * 5 + 10) % 12))] : d.fenda ? temas()['m' + (1 + (Math.floor((d.andar - 1) / 5) % 4))] : d.T);
+  // guardiões de cinco em cinco andares
+  const guardioes = (tema) => (tema === 'lx' ? G.D.ABERTO.TEMAS.map((k) => temas()[k].chefe) : G.D.FENDA_CHEFES);
 
   function solido(ch, leg) {
     const L = (leg && leg[ch]) || G.S.World.LEG[ch]; if (!L) return false;
@@ -84,7 +86,7 @@ const Dungeon = (() => {
   const POCOES = (nv) => (nv < 6 ? ['pocao', 'eter'] : nv < 12 ? ['pocao_maior', 'eter'] : nv < 18 ? ['pocao_superior', 'eter_maior'] : ['pocao_suprema', 'eter_maior']);
   function grupo(p, nv, forte) {
     // na Fenda aparece de tudo; nas outras, os moradores de cada uma
-    const ids = p.d.fenda ? Object.values(temas()).reduce((a, t) => a.concat((t.mons || []).filter((x) => !a.includes(x))), FENDA_EXTRA.slice()) : p.V.mons;
+    const ids = p.d.fenda ? Object.values(temas()).filter((t) => !t.ab || p.d.tema === 'lx').reduce((a, t) => a.concat((t.mons || []).filter((x) => !a.includes(x))), FENDA_EXTRA.slice()) : p.V.mons;
     const lista = ids.map((id) => G.D.MON[id]).filter((m) => Math.abs(m.lvl - Math.min(nv, 17)) <= (p.d.fenda ? 2 : 4));
     const r = p.R(), n = nv <= 2 ? (r < 0.7 ? 1 : 2) : (r < 0.45 ? 1 : r < 0.92 ? 2 : 3) + (forte ? 1 : 0), o = [];
     for (let i = 0; i < Math.min(3, n); i++) { const m = p.pick(lista); o.push([m.id, Math.max(1, nv + p.int(-1, forte ? 1 : 0))]); }
@@ -117,7 +119,7 @@ const Dungeon = (() => {
     let saida = null;
     const F = S[p.fim], passa = pre + 'passa';
     if (p.chefe) {
-      const cid = d.fenda ? G.D.FENDA_CHEFES[(d.andar / 5 - 1) % G.D.FENDA_CHEFES.length] : d.T.chefe;
+      const gs = guardioes(d.tema), cid = d.fenda ? gs[(d.andar / 5 - 1) % gs.length] : d.T.chefe;
       marca(F.cx, F.cy); marca(F.cx + 1, F.cy);
       ents.push({ id: 'chefe', t: 'enemy', x: F.cx, y: F.cy, mon: cid, group: [[cid, d.fenda ? Math.max(G.D.MON[cid].lvl, nv + 1) : d.T.nvChefe]], boss: 1, wander: 0, passa, premio: pre + 'chefe', volta: 600 });
       const b = tira(cantos(F)); if (!b) return null;

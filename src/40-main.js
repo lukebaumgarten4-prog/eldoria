@@ -234,7 +234,7 @@
     G.Input.larga(); G.Cel.larga(); G.Input.setMode('free');
     const mundo = (o) => () => { G.On.sai(true); G.scene.replace(G.SC.online, Object.assign({ play: vaga }, o)); }, reserva = !linha && Soc.vezes > 1 && S.antes(), abre = (cidade, velho) => () => { if (!S.load(velho ? 'auto' : ult.slot, velho)) throw new Error('o salvamento não abriu'); if (cidade) Object.assign(G.st.world, G.SC.explore.refugio()); G.scene.replace(G.SC.explore); };
     if (motivo !== 'vazio') l.push(['Continuar daqui', () => {}]);
-    if (linha && d) l.push(['Entrar de novo no mundo online', mundo()], ['Acordar no Bastião da Fenda', mundo({ bastiao: 1 })]);
+    if (linha && d) l.push(['Entrar de novo no mundo online', mundo()], [st.on && st.on.ab ? 'Acordar em ' + G.S.Online.casa().n : 'Acordar no Bastião da Fenda', mundo({ bastiao: 1 })]);
     if (!linha && d) l.push(['Voltar ao último salvamento', abre()], ['Acordar na última cidade', abre(true)]);
     if (reserva && d && reserva.at < d.at) l.push(['Abrir a cópia de ' + quando(reserva.at).replace(/^em /, ''), abre(false, true)]); // da segunda vez em diante: o salvamento pode ser o problema
     l.push(['Menu principal', () => { if (linha) { G.On.sai(true); G.On.fechaSaguao(); } G.scene.replace(G.SC.title); }]);

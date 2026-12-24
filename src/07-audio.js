@@ -14,6 +14,7 @@ const Audio8 = (() => {
     montanha: { bpm: 92, root: 50, sc: 'minor', prog: [0, 5, 6, 4], lead: 'square', arp: 1, seed: 9, drums: 1, vol: 0.4 },
     corrompido: { bpm: 70, root: 48, sc: 'phryg', prog: [0, 1, 0, 6], lead: 'sawtooth', arp: 1, seed: 13, drums: 0, vol: 0.32 },
     masmorra: { bpm: 80, root: 45, sc: 'harm', prog: [0, 5, 0, 4], lead: 'triangle', arp: 1, seed: 17, drums: 0, vol: 0.46 },
+    trem: { bpm: 126, root: 55, sc: 'major', prog: [0, 0, 3, 4, 0, 5, 3, 4], lead: 'square', arp: 1, seed: 43, drums: 1, vol: 0.36 },
     batalha: { bpm: 150, root: 52, sc: 'minor', prog: [0, 5, 6, 4], lead: 'square', arp: 1, seed: 23, drums: 2, vol: 0.38 },
     chefe: { bpm: 162, root: 47, sc: 'harm', prog: [0, 1, 5, 4], lead: 'sawtooth', arp: 1, seed: 29, drums: 2, vol: 0.34 },
     final: { bpm: 140, root: 45, sc: 'phryg', prog: [0, 1, 6, 4, 0, 1, 3, 4], lead: 'sawtooth', arp: 1, seed: 31, drums: 2, vol: 0.34 },
@@ -89,6 +90,9 @@ const Audio8 = (() => {
     defeat: (t) => { [392, 370, 349, 330].forEach((f, i) => tone('triangle', f, t + i * 0.3, 0.32, 0.09)); },
     battle: (t) => { for (let i = 0; i < 8; i++) tone('square', 300 + i * 120, t + i * 0.035, 0.05, 0.05); },
     step: (t) => noise(t, 0.03, 0.03, 600, null, 1),
+    apito: (t) => { for (const [a, d] of [[0, 0.22], [0.3, 0.75]]) for (const f of [622, 740, 932]) tone('triangle', f, t + a, d, 0.07, null, f * 0.97, 0.05); noise(t, 1, 0.03, 2500); },
+    trilho: (t) => { noise(t, 0.05, 0.1, 500, null, 1); noise(t + 0.09, 0.05, 0.07, 700, null, 1); },
+    sino: (t) => { for (const [f, v] of [[523, 0.12], [1046, 0.06], [1410, 0.04], [2093, 0.02]]) tone('sine', f, t, 1.8, v); },
   };
   A.sfx = function (n) {
     if (!A.ctx || A.ctx.state !== 'running') return;

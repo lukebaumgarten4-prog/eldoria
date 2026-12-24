@@ -19,13 +19,13 @@ const Online = (() => {
   const resta = () => { const a = G.S.Net.agora(); return (dia() + 1) * 864e5 + 9 * 3600e3 - a; };
 
   // ------------------------------------------------------------ nascer
-  function nasce(hero) {
+  // aberto: 1 no mundo aberto (28-sys-aberto.js); sem isso, o mundo do Bastião da Fenda
+  function nasce(hero, aberto) {
     const st = G.S.Game.blank(hero);
     st.online = 1; st.gold = 80;
     st.on = { dia: 0, fenda: 0, melhor: 0, vias: {}, chefes: {}, mortos: {}, mudos: {}, chao: {} };
-    const sp = G.D.MAPS[HUB].start;
-    Object.assign(st.world, { map: HUB, x: sp[0], y: sp[1], dir: sp[2] || 0 });
-    G.st = st;
+    if (aberto) { st.on.ab = 1; st.on.cid = 0; }
+    G.st = st; aoRefugio();
     return st;
   }
   function kit(cls) {
@@ -35,7 +35,7 @@ const Online = (() => {
   // personagem criado do zero
   function create(slot, cls, attrs, o) {
     G.RNG.seed((Date.now() ^ 0x5bd1e995) >>> 0);
-    nasce(G.S.Game.newHero(cls, attrs, o));
+    nasce(G.S.Game.newHero(cls, attrs, o), o && o.aberto);
     kit(cls); ls().abreTrecho();
     atual = slot; write();
     return G.st;
@@ -43,7 +43,7 @@ const Online = (() => {
   // herói da história como modelo.
   //   'zero'  → mesmo nome, classe e aparência, começando no nível 1
   //   'copia' → também o nível, a árvore, os itens e o ouro que ele tem agora
-  function fromStory(slot, save, modo) {
+  function fromStory(slot, save, modo, aberto) {
     const d = ls().read(save); if (!d || !d.st || d.st.online) return null;
     const h = d.st.hero;
     if (!h || !G.D.CLASSES[h.cls]) return null;
@@ -52,14 +52,14 @@ const Online = (() => {
     if (modo === 'copia') {
       const n = copia(h);
       n.id = 'hero'; n.g = g; n.ko = false; n.look = G.S.Look.clean(n.look, n.cls);
-      nasce(n);
+      nasce(n, aberto);
       G.st.gold = Math.max(0, Math.floor(d.st.gold) || 0);
       G.st.inv = copia(d.st.inv || []).filter((e) => { const b = G.D.ITEMS[e.id]; return b && b.slot !== 'quest'; });
       if (!G.S.Inv.count('pergaminho_retorno')) G.S.Inv.add('pergaminho_retorno', 2);
       G.S.Char.full(n);
     } else {
       const n = G.S.Game.newHero(h.cls, h.attrs0 || null, { name: G.S.Char.semApelido(h) ? '' : h.name, look: h.look, g });
-      nasce(n);
+      nasce(n, aberto);
       kit(h.cls);
     }
     ls().abreTrecho(); atual = slot; write();
@@ -68,8 +68,8 @@ const Online = (() => {
 
   // ------------------------------------------------------------ salvar
   function meta() {
-    const s = G.st, m = G.D.MAPS[s.world.map];
-    return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: m ? m.name : 'Bastião da Fenda', time: Math.floor(s.time), gold: s.gold, fenda: s.on.melhor | 0 };
+    const s = G.st, m = G.D.MAPS[s.world.map], Ab = G.S.Aberto, w = s.world;
+    return { cls: s.hero.cls, nome: s.hero.name, g: s.hero.g, look: s.hero.look, lvl: s.hero.lvl, place: w.map === Ab.ID ? Ab.nome(Ab.codigo(w.x, w.y)) : m ? m.name : casa().n, ab: s.on.ab ? 1 : 0, time: Math.floor(s.time), gold: s.gold, fenda: s.on.melhor | 0 };
   }
   function write() {
     if (!ativo() || !atual) return false;
@@ -92,7 +92,8 @@ const Online = (() => {
     G.st.party = ['hero']; G.st.comps = {};
     if (G.st.hero.ko || !(G.st.hero.hp > 0)) G.S.Char.full(G.st.hero);
     virada();
-    if (!G.D.MAPS[G.st.world.map]) aoBastiao();
+    if (G.st.on.trem) G.S.Aberto.desembarca(); // fechou o jogo dentro do trem: acorda na estação de chegada
+    if (!G.D.MAPS[G.st.world.map]) aoRefugio();
     if (tinha) write();
     if (ls().aoAbrir) ls().aoAbrir();
     return true;
@@ -121,8 +122,10 @@ const Online = (() => {
     if (D && D.dia !== h) { const e = G.S.Dungeon.entrada(D.tema); Object.assign(st.world, { map: e.map, x: e.x, y: e.y, dir: 0 }); }
     return !primeira;
   }
-  function aoBastiao() { const s = G.D.MAPS[HUB].start; Object.assign(G.st.world, { map: HUB, x: s[0], y: s[1], dir: s[2] || 0 }); }
-  // caiu em batalha: volta ao Bastião com a vida cheia e perde um pouco de ouro
+  // para onde se volta: o Bastião ou, no mundo aberto, a última cidade
+  function casa() { if (G.st && G.st.on && G.st.on.ab) return G.S.Aberto.casa(); const s = G.D.MAPS[HUB].start; return { map: HUB, x: s[0], y: s[1], dir: s[2] || 0, n: G.D.MAPS[HUB].name }; }
+  function aoRefugio() { const c = casa(); Object.assign(G.st.world, { map: c.map, x: c.x, y: c.y, dir: c.dir }); }
+  // caiu em batalha: volta para lá com a vida cheia e perde um pouco de ouro
   function derrota() {
     const st = G.st, perde = Math.min(Math.floor(st.gold * 0.1), 40 * st.hero.lvl);
     st.gold -= perde;
@@ -152,14 +155,15 @@ const Online = (() => {
   }
   // ------------------------------------------------------------ a Fenda Infinita
   function chegou(mapa) { const D = G.S.Dungeon.le(mapa); if (D && D.fenda && D.andar > (G.st.on.melhor | 0)) { G.st.on.melhor = D.andar; return true; } return false; }
-  function escolheFenda() {
+  function escolheFenda(tema) {
+    tema = tema || 'fx';
     let ops = [1]; for (let a = 6; a <= (G.st.on.fenda | 0) + 1; a += 5) ops.push(a);
     if (ops.length > 5) ops = [1].concat(ops.slice(-4));
-    const desce = (a) => { const m = G.S.Dungeon.garante(G.S.Dungeon.id('fx', a, dia())); G.emit('scriptWarp', { map: m.id, x: m.start[0], y: m.start[1], dir: 0 }); };
-    return { wait: { t: 'choice', o: {}, opts: ops.map((a) => ({ label: 'Descer ao andar ' + a + ' (nível ' + G.S.Dungeon.nivel({ fenda: true, andar: a }) + ')', go: [['fn', () => { desce(a); }]] })).concat([{ label: 'Ainda não.', go: [['end']] }]) } };
+    const desce = (a) => { const m = G.S.Dungeon.garante(G.S.Dungeon.id(tema, a, dia())); G.emit('scriptWarp', { map: m.id, x: m.start[0], y: m.start[1], dir: 0 }); };
+    return { wait: { t: 'choice', o: {}, opts: ops.map((a) => ({ label: 'Descer ao andar ' + a + ' (nível ' + G.S.Dungeon.nivel({ fenda: true, andar: a, tema }) + ')', go: [['fn', () => { desce(a); }]] })).concat([{ label: 'Ainda não.', go: [['end']] }]) } };
   }
   // monstros muito acima do nível dão menos experiência (quem é carregado por um amigo não pula o jogo)
-  function xpJusto(xp, nvMonstro) { const d = nvMonstro - G.st.hero.lvl - 4; return Math.round(xp * (d > 0 ? Math.max(0.2, 1 - 0.13 * d) : 1)); }
+  function xpJusto(xp, nvMonstro) { const d = nvMonstro - G.st.hero.lvl - 4; return Math.round(xp * (G.st.on.ab ? G.S.Aberto.RITMO : 1) * (d > 0 ? Math.max(0.2, 1 - 0.13 * d) : 1)); }
   // primeira vitória do dia contra cada chefe rende um prêmio extra
   function chefeCaiu(id, lvl) {
     const c = G.st.on.chefes, h = dia();
@@ -167,6 +171,6 @@ const Online = (() => {
     c[id] = h;
     return G.S.Items.gen(Math.min(20, lvl), { rarity: G.RNG.chance(lvl >= 10 ? 0.4 : 0.2) ? 'epico' : 'raro', boost: 2, cls: G.st.hero.cls });
   }
-  return { morto, marcaMorto, venceu, chegou, escolheFenda, KEY, SLOTS, HUB, ativo, create, fromStory, write, read, list, erase, enter, leave, levaram, virada, aoBastiao, derrota, xpJusto, chefeCaiu, dia, diaDe, resta, get slot() { return atual; } };
+  return { morto, marcaMorto, venceu, chegou, escolheFenda, KEY, SLOTS, HUB, ativo, create, fromStory, write, read, list, erase, enter, leave, levaram, virada, casa, aoBastiao: aoRefugio, derrota, xpJusto, chefeCaiu, dia, diaDe, resta, get slot() { return atual; } };
 })();
 G.S.Online = Online;

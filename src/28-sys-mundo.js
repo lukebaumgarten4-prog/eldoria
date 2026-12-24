@@ -81,6 +81,7 @@ const Mundo = (() => {
     M.mundo.set({
       n: G.S.Char.semApelido(h) ? '' : h.name, c: G.D.CLASS_ORDER.indexOf(h.cls), g: h.g === 'f' ? 1 : 0, l: h.lvl, L: h.look,
       m: M.mapaId, h: vida, fx: G.st.on.melhor | 0, v: versao(), j: M.j, gr: M.gr || null, gt: M.gr ? M.gt : null, lu: M.luta ? 1 : null,
+      ab: G.st.on.ab ? 1 : null, xy: M.mapaId === G.S.Aberto.ID ? [G.st.world.x & ~3, G.st.world.y & ~3] : null, // de quatro em quatro casas: basta para o mapa de quem está longe
     });
   }
 
@@ -95,6 +96,7 @@ const Mundo = (() => {
       m: txt(e.m, MAPA), gr: txt(e.gr, ID), gt: int(e.gt, 0, 1e14) ? e.gt : 1e14, j: int(e.j, 0, 1e14) ? e.j : 1e14,
       hp: Array.isArray(e.h) && int(e.h[0], 0, 99999) ? e.h[0] : 0, max: Array.isArray(e.h) && int(e.h[1], 1, 99999) ? e.h[1] : 1,
       fx: int(e.fx, 0, 250) ? e.fx : 0, v: typeof e.v === 'string' ? e.v.slice(0, 16) : '', lutando: !!e.lu,
+      ab: !!e.ab, xy: Array.isArray(e.xy) && int(e.xy[0], 0, 351) && int(e.xy[1], 0, 255) ? [e.xy[0], e.xy[1]] : null,
     };
   }
   const seqs = (w) => (Array.isArray(w) ? w.slice(0, FALAS).filter((f) => Array.isArray(f) && int(f[0], 1, 1e9) && typeof f[1] === 'string') : []);
@@ -126,7 +128,10 @@ const Mundo = (() => {
     if (sim) { M.balao.delete(pid); M.convites.delete(pid); }
   }
   // nome de um lugar, mesmo de um andar que este computador ainda não montou
-  function lugar(id) {
+  function lugar(id, xy) {
+    const Ab = G.S.Aberto, tr = Ab.TREM.exec(id);
+    if (id === Ab.ID) return xy ? Ab.nome(Ab.codigo(xy[0], xy[1])) : 'Mundo aberto';
+    if (tr) return 'No trem para ' + Ab.CID[+tr[2]].n;
     if (G.D.MAPS[id]) return G.D.MAPS[id].name;
     const D = G.S.Dungeon.le(id); return D ? D.T.n + ' · andar ' + D.andar : 'Em algum lugar';
   }
@@ -168,6 +173,7 @@ const Mundo = (() => {
   const doGrupo = (pid) => { const g = M.gente.get(pid); return !!(M.gr && g && g.gr === M.gr); };
   function convidar(pid) {
     const g = M.gente.get(pid); if (!g) return { ok: false, why: 'Essa pessoa já saiu.' };
+    if (g.ab !== !!G.st.on.ab) return { ok: false, why: g.n + ' está em outro mundo (' + (g.ab ? 'o mundo aberto' : 'o Bastião da Fenda') + ').' };
     if (doGrupo(pid)) return { ok: false, why: g.n + ' já está no seu grupo.' };
     if (membros().length >= GRUPO - 1) return { ok: false, why: 'O grupo já está cheio (quatro pessoas).' };
     if (!M.gr) { M.gr = N().rnd(8); M.gt = Math.round(N().agora()); }
@@ -178,7 +184,7 @@ const Mundo = (() => {
   function lerConvite(q, g) {
     const iv = q.e.iv, gr = iv && typeof iv === 'object' && Object.prototype.hasOwnProperty.call(iv, N().me) ? txt(iv[N().me], ID) : '';
     if (!gr) { M.convites.delete(q.id); return; }
-    if (gr === M.gr || mudo(g)) return;
+    if (gr === M.gr || mudo(g) || (G.st && g.ab !== !!G.st.on.ab)) return;
     const c = M.convites.get(q.id); if (c && c.gr === gr) return;
     M.convites.set(q.id, { pid: q.id, n: g.n, gr, t: agora() });
     G.emit('on:convite', M.convites.get(q.id));
@@ -264,13 +270,13 @@ const Mundo = (() => {
   function rota(m, s) {
     const c = m._rotas || (m._rotas = {}); if (c[s.id]) return c[s.id];
     const p0 = G.S.World.entPos(m, s), R = mulberry32(hash(m.id + ':' + s.id)), raio = s.wander == null ? 0 : s.wander;
-    const ocup = new Set();
-    for (const o of m.spec.ents || []) {
-      if (o === s || !(PARADOS.has(o.t) || o.t === 'enemy')) continue;
+    const ocup = m._ocup || (m._ocup = new Set()), nova = !ocup.size;
+    if (nova) for (const o of m.spec.ents || []) {
+      if (!(PARADOS.has(o.t) || o.t === 'enemy')) continue;
       const q = G.S.World.entPos(m, o); if (!q) continue;
       for (let i = 0; i < (o.w || 1); i++) for (let j = 0; j < (o.h || 1); j++) ocup.add((q[0] + i) + ',' + (q[1] + j));
     }
-    const livre = (x, y) => m.inside(x, y) && Math.abs(x - p0[0]) <= raio && Math.abs(y - p0[1]) <= raio && !(m.tileSolid(x, y) && m.bAt(x, y) !== 3) && !ocup.has(x + ',' + y);
+    const livre = (x, y) => m.inside(x, y) && Math.abs(x - p0[0]) <= raio && Math.abs(y - p0[1]) <= raio && !(m.tileSolid(x, y) && m.bAt(x, y) !== 3) && ((x === p0[0] && y === p0[1]) || !ocup.has(x + ',' + y));
     const ida = [[p0[0], p0[1], s.dir || 0]];
     if (raio > 0) {
       let x = p0[0], y = p0[1], d = Math.floor(R() * 4);

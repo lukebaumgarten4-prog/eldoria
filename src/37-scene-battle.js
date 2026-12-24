@@ -28,6 +28,7 @@ const BIOME = {
   castle: { sky: ['#3a2a44', '#6b5a7a'], far: '#4a3a54', ground: ['#c9b8a0', '#a8977f', '#e6d8c0'], prop: 'banner' },
   house: { sky: ['#3e2731', '#5e3a28'], far: '#4a2e22', ground: ['#8f563b', '#733e2a', '#b86f50'], prop: 'none' },
   mountain: { sky: ['#6a88b0', '#dfe9f5'], far: '#8a9ab4', ground: ['#e3eaf4', '#c0cbdc', '#ffffff'], prop: 'rock', snow: 1 },
+  desert: { sky: ['#5fb4e8', '#fbe3a8'], far: '#d9a860', ground: ['#e8c98a', '#d4b06e', '#c0965a'], prop: 'rock', fog: '#fff3c9' },
   volcano: { sky: ['#1a0608', '#8a2a14'], far: '#3a1210', ground: ['#3a2428', '#2a181c', '#c0492a'], prop: 'stalag', fog: '#f77622' },
   ice: { sky: ['#17304a', '#7ac0e8'], far: '#3a6a92', ground: ['#b9dcf0', '#8fbfe0', '#ffffff'], prop: 'rock', snow: 1 },
   corrupt: { sky: ['#2a0f2e', '#6b2a5a'], far: '#3a1a3a', ground: ['#4a3a44', '#3a2a36', '#6a4a5a'], prop: 'dead', fog: '#b55088' },
@@ -744,8 +745,10 @@ function drawEspera() {
   const w = Math.max(140, U.tw(txt) + 20 + (sub ? U.tw(sub) + 10 : 0)), y = U.H - 26, m = B && meu();
   U.panel(4, y, w, 20, 'glass');
   U.text(txt, 12, y + 6, U.C.gold2); if (sub) U.text(sub, w - 4, y + 6, U.C.ink2, { align: 'right' });
-  if (m && m.ko && !m.gone) { U.text('Você caiu. Alguém pode te reviver, ou espere o fim da luta.', 8, y - 32, U.C.ink2); if (U.btn(4, y - 20, 150, 17, 'Desistir e ir ao Bastião', { icon: 'exit', left: 1, tip: 'Conta como derrota: você perde um pouco de ouro.' })) abandona(); }
+  if (m && m.ko && !m.gone) { U.text('Você caiu. Alguém pode te reviver, ou espere o fim da luta.', 8, y - 32, U.C.ink2); if (U.btn(4, y - 20, 150, 17, desiste(), { icon: 'exit', left: 1, tip: 'Conta como derrota: você perde um pouco de ouro.' })) abandona(); }
 }
+// quem cai volta ao Bastião ou, no mundo aberto, à última cidade
+const desiste = () => (G.st.on.ab ? 'Desistir e voltar à cidade' : 'Desistir e ir ao Bastião'), volta = () => (G.st.on.ab ? 'Alguém encontra você na estrada e leva até ' + G.S.Online.casa().n + '.' : 'A luz da Fenda puxa você de volta ao Bastião.');
 function drawResult() {
   const U = G.UI, r = result;
   if (!r || r.kind === 'fled' || r.kind === 'done') return;
@@ -774,7 +777,7 @@ function drawResult() {
     const h = 86, x = Math.round(U.W / 2 - w / 2), y = Math.round(U.H / 2 - h / 2), caiu = r.kind === 'caiu';
     U.panel(x, y, w, h);
     U.title(caiu ? 'Você caiu...' : 'A luta parou', x + 3, y + 3, w - 6);
-    U.wrap(caiu ? 'A luz da Fenda puxa você de volta ao Bastião.' + (r.perde ? ' No caminho, ' + fmtGold(r.perde) + ' de ouro ficaram para trás.' : '') : r.txt, x + 12, y + 24, w - 24, U.C.ink2);
+    U.wrap(caiu ? volta() + (r.perde ? ' No caminho, ' + fmtGold(r.perde) + ' de ouro ficaram para trás.' : '') : r.txt, x + 12, y + 24, w - 24, U.C.ink2);
     if (U.btn(x + w / 2 - 55, y + h - 24, 110, 18, 'Continuar')) { result = { kind: 'done' }; leave(caiu ? 'lose' : 'fled'); }
   } else if (r.kind === 'lose' || r.kind === 'lostok') {
     const h = 86, x = Math.round(U.W / 2 - w / 2), y = Math.round(U.H / 2 - h / 2);
@@ -908,7 +911,7 @@ function resultadoCel() {
       const last = up.ups[up.ups.length - 1], novo = [].concat(...up.ups.map((q) => q.learned)).map((id) => (G.D.SK[id] ? G.D.SK[id].n : id));
       L.push({ v: 4 }, { t: up.c.name + ' alcançou o nível ' + last.lvl + '!', c: C1.gold2 }, { t: '+' + up.ups.reduce((a, q) => a + q.apts, 0) + ' atributo, +' + up.ups.reduce((a, q) => a + q.spts, 0) + ' habilidade' + (novo.length ? ' · Novo: ' + novo.join(', ') : ''), c: C1.good });
     }
-  } else if (r.kind === 'caiu') { tit = 'Você caiu...'; go = 'lose'; L.push({ t: 'A luz da Fenda puxa você de volta ao Bastião.' + (r.perde ? ' No caminho, ' + fmtGold(r.perde) + ' de ouro ficaram para trás.' : ''), c: C1.ink2 }); }
+  } else if (r.kind === 'caiu') { tit = 'Você caiu...'; go = 'lose'; L.push({ t: volta() + (r.perde ? ' No caminho, ' + fmtGold(r.perde) + ' de ouro ficaram para trás.' : ''), c: C1.ink2 }); }
   else if (r.kind === 'erro') { tit = 'A luta parou'; go = 'fled'; L.push({ t: r.txt, c: C1.ink2 }); }
   else { go = r.kind === 'lostok' ? 'lose' : 'gameover'; L.push({ t: r.kind === 'lostok' ? 'Vocês foram vencidos, mas a história continua.' : 'Todos os heróis caíram. A escuridão avança sobre Eldoria...', c: C1.ink2 }); }
   let tot = 0; for (const l of L) { l.q = l.v ? [] : G.Font.wrap(l.t, w - 26 - (l.ic ? 18 : 0) - (l.dir ? U.tw(l.dir) + 8 : 0)); l.h = l.v || l.q.length * 11 + (l.ic ? 7 : 3); tot += l.h; }
@@ -925,7 +928,7 @@ function esperaCel(pe, x, y, w) {
   if (!txt && !ko) return false;
   if (!pe) { const h = ko ? 68 : 19; y = U.H - h + 1; U.panel(x, U.H - h - 4, w, h, 'glass'); }
   if (txt) U.text(txt, x + w / 2, y, U.C.gold2, { align: 'center' });
-  if (ko) { U.wrap('Você caiu. Alguém pode te reviver, ou espere o fim da luta.', x + 5, y + 12, w - 10, U.C.ink2, { maxLines: 2 }); if (U.btn(x + 3, y + 36, w - 6, 26, 'Desistir e ir ao Bastião', { icon: 'exit' })) abandona(); }
+  if (ko) { U.wrap('Você caiu. Alguém pode te reviver, ou espere o fim da luta.', x + 5, y + 12, w - 10, U.C.ink2, { maxLines: 2 }); if (U.btn(x + 3, y + 36, w - 6, 26, desiste(), { icon: 'exit' })) abandona(); }
   return true;
 }
 function drawCel() {
